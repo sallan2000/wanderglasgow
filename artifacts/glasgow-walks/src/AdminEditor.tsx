@@ -3,6 +3,7 @@ import { Save, X } from 'lucide-react';
 import { saveAttraction, CatalogueError, type ManagedAttraction } from './attraction-store';
 import { ACCESS_FIELDS, unknownAccess, type AccessState } from './access-details';
 import AdminMap from './AdminMap';
+import { attractionCategories } from './attractions';
 
 type Theme = ManagedAttraction['theme'];
 type Props = {
@@ -17,7 +18,7 @@ const num = (s: string) => (s.trim() === '' ? null : Number(s));
 export default function AdminEditor({ item, categories, onSaved, onRequestClose, onDirty }: Props) {
   const init = useRef({
     name: item?.name ?? '', description: item?.description ?? '', place: item?.place ?? '',
-    theme: (item?.theme ?? '') as Theme | '', lat: item ? String(item.lat) : '', lon: item ? String(item.lon) : '',
+    categories: item ? [...attractionCategories(item)] : [] as Theme[], lat: item ? String(item.lat) : '', lon: item ? String(item.lon) : '',
     published: item?.published ?? true,
     access: { ...unknownAccess(), ...(item?.access ?? {}) },
   }).current;
@@ -38,7 +39,7 @@ export default function AdminEditor({ item, categories, onSaved, onRequestClose,
   if (f.name.trim().length < 2 || f.name.trim().length > 200) problems.name = 'Enter a name of 2 to 200 characters.';
   if (desc < 10 || desc > 5000) problems.description = 'Write between 10 and 5,000 characters.';
   if (f.place.trim().length > 300) problems.place = 'Keep this under 300 characters.';
-  if (!f.theme || !categories.includes(f.theme)) problems.theme = 'Choose the one category that fits best.';
+  if (!f.categories.length || f.categories.some(category => !categories.includes(category))) problems.categories = 'Choose at least one category from the shared list.';
   if (lat === null || !Number.isFinite(lat) || lat < -90 || lat > 90) problems.lat = 'Latitude must be between -90 and 90.';
   if (lon === null || !Number.isFinite(lon) || lon < -180 || lon > 180) problems.lon = 'Longitude must be between -180 and 180.';
   if (f.access.notes.trim().length > 1500) problems.access = 'Keep access notes under 1,500 characters.';
@@ -47,10 +48,10 @@ export default function AdminEditor({ item, categories, onSaved, onRequestClose,
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setTried(true); setErr('');
-    if (Object.keys(problems).length || !f.theme || lat === null || lon === null) return setErr('Fix the highlighted fields, then save again.');
+    if (Object.keys(problems).length || lat === null || lon === null) return setErr('Fix the highlighted fields, then save again.');
     setBusy(true);
     try {
-      const saved = await saveAttraction({ name: f.name, description: f.description, place: f.place, theme: f.theme, lat, lon, published: f.published, access: { ...f.access, notes: f.access.notes.trim() } }, item);
+      const saved = await saveAttraction({ name: f.name, description: f.description, place: f.place, theme: f.categories[0], categories: f.categories, lat, lon, published: f.published, access: { ...f.access, notes: f.access.notes.trim() } }, item);
       onSaved(saved, !item);
     } catch (error) {
       if (mounted.current) setErr(error instanceof CatalogueError ? error.message : 'The attraction could not be saved. Try again.');
@@ -72,13 +73,13 @@ export default function AdminEditor({ item, categories, onSaved, onRequestClose,
           <textarea id="f-desc" className={`adm-in${show('description') ? ' bad' : ''}`} value={f.description} onChange={(e) => set('description', e.target.value)} data-testid="input-description" />
           <p className="adm-hint" data-testid="text-description-count">{desc.toLocaleString()} / 5,000 characters (minimum 10)</p>
           {show('description') && <p className="adm-err">{problems.description}</p>}</div>
-        <div><span className="adm-lab" id="f-theme">Category</span>
-          <div className="adm-themes" role="radiogroup" aria-labelledby="f-theme">
+        <div><span className="adm-lab" id="f-theme">Categories (select at least one)</span>
+          <div className="adm-themes" role="group" aria-labelledby="f-theme">
             {categories.map((t) => (
-              <button key={t} type="button" role="radio" aria-checked={f.theme === t} className="adm-theme" onClick={() => set('theme', t)} data-testid={`radio-theme-${t.toLowerCase()}`}>{t}</button>
+              <button key={t} type="button" aria-pressed={f.categories.includes(t)} className="adm-theme" onClick={() => set('categories', f.categories.includes(t) ? f.categories.filter(category => category !== t) : [...f.categories, t])} data-testid={`toggle-attraction-category-${t.toLowerCase()}`}>{t}</button>
             ))}
           </div>
-          {show('theme') && <p className="adm-err">{problems.theme}</p>}</div>
+          {show('categories') && <p className="adm-err">{problems.categories}</p>}</div>
         <div><label className="adm-lab" htmlFor="f-place">Address or location label (optional)</label>
           <input id="f-place" className={`adm-in${show('place') ? ' bad' : ''}`} value={f.place} onChange={(e) => set('place', e.target.value)} data-testid="input-place" />
           {show('place') && <p className="adm-err">{problems.place}</p>}</div>
@@ -113,7 +114,8 @@ export default function AdminEditor({ item, categories, onSaved, onRequestClose,
             <span className="adm-hint" style={{ display: 'block' }}>{f.published ? 'Visible to visitors in the walk planner.' : 'Hidden from the visitor planner until published.'}</span></span>
         </button>
         <div aria-live="polite">{err && <div className="adm-msg err" role="alert" data-testid="status-save-error">{err}
-          {err.includes('access-details-upgrade.sql') && <> <a href={`${import.meta.env.BASE_URL}access-details-upgrade.sql`} download data-testid="link-access-upgrade-sql">Download access-details-upgrade.sql</a></>}</div>}</div>
+          {err.includes('access-details-upgrade.sql') && <> <a href={`${import.meta.env.BASE_URL}access-details-upgrade.sql`} download data-testid="link-access-upgrade-sql">Download access-details-upgrade.sql</a></>}
+          {err.includes('categories-upgrade.sql') && <> <a href={`${import.meta.env.BASE_URL}categories-upgrade.sql`} download>Download categories-upgrade.sql</a></>}</div>}</div>
         <div className="adm-bar">
           <button className="adm-btn pri" disabled={busy || !dirty} data-testid="button-save-attraction"><Save size={15} /> {busy ? 'Saving…' : item ? 'Save changes' : 'Add attraction'}</button>
           <button type="button" className="adm-btn" onClick={onRequestClose} data-testid="button-cancel-editor">{dirty ? 'Discard' : 'Close'}</button>

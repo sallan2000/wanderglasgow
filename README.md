@@ -117,10 +117,10 @@ integrity-protected map loading, supplied production response headers and a
 read-only Supabase policy audit. The local scans/tests do not certify live
 Supabase settings or headers on a separate host.
 
-An attraction has a name, description, optional location/address label, precise latitude/longitude, **exactly one** category from the shared category list, and published/draft status. The original categories are Art, Music, History and Sport. Administrators can choose a point on the map, drag the pin, or enter coordinates directly. Saves persist to Supabase and update the visible list. Deletes require confirmation; stale updates/deletes are rejected using server-owned timestamps.
+An attraction has a name, description, optional location/address label, precise latitude/longitude, **one or more** categories from the shared category list, and published/draft status. The original categories are Art, Music, History and Sport. Administrators can choose a point on the map, drag the pin, or enter coordinates directly. Saves persist to Supabase and update the visible list. Deletes require confirmation; stale updates/deletes are rejected using server-owned timestamps.
 
 1. In **Attractions**, search by name/address and filter by category or draft/published status. **Refresh** reloads the catalogue and categories.
-2. Choose **Add attraction** or edit an existing entry. Supply a name, a description, a category and coordinates; the address/location label is optional.
+2. Choose **Add attraction** or edit an existing entry. Supply a name, a description, at least one category and coordinates; the address/location label is optional.
 3. Use the map or type the coordinates. Map/library or tile failures do not require inventing coordinates and do not remove the manual fields.
 4. Set the **Published/Draft** switch and then save. Drafts are hidden from visitor planning; changing the switch alone does not persist the edit.
 5. To remove an attraction, choose its delete action and confirm. Deletion does not rewrite stop snapshots in already-authored curated walks.
@@ -139,13 +139,13 @@ The filter describes attraction entrances only: paths between sights are **not a
 
 ### Add custom categories
 
-If the original four-category database is already installed, download `categories-upgrade.sql` from **Admin → Manage categories** (or use `artifacts/glasgow-walks/public/categories-upgrade.sql` in this repository) and run its entire contents in the same Supabase project's SQL Editor. This one-time, re-runnable update preserves attraction data, timestamps, drafts and administrator access. Fresh installations already include it in `artifacts/glasgow-walks/public/setup.sql`.
+For an existing Supabase project, run the updated `artifacts/glasgow-walks/public/categories-upgrade.sql` in that project's SQL Editor before publishing a build with multi-category support, even if you previously enabled custom categories. The re-runnable upgrade retains existing categories, drafts and administrator access and starts each existing attraction with its current category. Tell admins to refresh any open editors before saving, since the backfill advances existing attractions' version timestamps once. Fresh installations already include this in `artifacts/glasgow-walks/public/setup.sql`.
 
 After upgrading, open **Manage categories**, enter a name of 2–40 characters, and click **Add category**. Category names are unique regardless of capitalisation; `All` is reserved for the unfiltered view. New categories persist in Supabase and appear immediately in the current admin session's editor and filter. Visitor choices refresh on page load and when returning focus to the page. An empty category can be selected, but planning reports that no published matching attractions are available.
 
-Only approved administrators can add and remove categories. Public visitors and ordinary signed-in users can read the list but cannot modify it. Each attraction and curated walk category is enforced by a foreign key, not a hard-coded four-value check.
+Only approved administrators can add and remove categories. Public visitors and ordinary signed-in users can read the list but cannot modify it. The database validates memberships against the shared category list. The planner includes published attractions that match any selected category and never adds the same record twice because it matched multiple categories. Curated walks still have a single category.
 
-**Manage categories** shows how many attractions and curated walks use each category. To remove one, choose **Remove**, select a replacement and confirm. One administrator-only database transaction moves those records to the replacement and removes the old category; records, stop details and access notes are preserved. The operation stops if the use counts change after confirmation, so refresh and review the new counts before trying again. At least one other category must remain.
+**Manage categories** shows how many attractions and curated walks use each category. To remove one, choose **Remove**, select a replacement and confirm. One administrator-only database transaction replaces the removed assignment on each affected record, keeping the other assignments and avoiding a duplicate if the replacement is already present. Records, stop details and access notes are preserved. The operation stops if the use counts change after confirmation, so refresh and review the new counts before trying again. At least one other category must remain.
 
 Existing Supabase installations must run the current `categories-upgrade.sql` in the Supabase SQL Editor to enable the removal controls. The app links to this upgrade if its secure category-management functions are missing. Fresh installations already include them. The ordinary signed-in client cannot delete a category or make the reassignment directly.
 

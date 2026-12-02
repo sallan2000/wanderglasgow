@@ -4,6 +4,7 @@ import { saveWalk, measureCuratedWalk, type ManagedWalk, type WalkGeometry } fro
 import AdminWalkMap from './AdminWalkMap';
 import { CatalogueError, type ManagedAttraction } from './attraction-store';
 import type { Stop } from './tours';
+import { attractionCategories } from './attractions';
 import './admin-walks.css';
 
 const FOCUSABLE = 'a[href],button:not(:disabled),input:not(:disabled),select:not(:disabled),textarea:not(:disabled),[tabindex]:not([tabindex="-1"])';
@@ -226,7 +227,7 @@ export default function AdminWalkEditor({ walk, categories, attractions, attract
                       const dup = used.has(stopKey(a));
                       return (
                         <div className="walk-pick-row" key={a.id}>
-                          <div><strong>{a.name}</strong><span className="adm-hint">{a.theme}{a.place ? ` · ${a.place}` : ''}</span></div>
+                          <div><strong>{a.name}</strong><span className="adm-hint">{attractionCategories(a).join(' · ')}{a.place ? ` · ${a.place}` : ''}</span></div>
                           <button type="button" className="adm-btn" disabled={dup || stops.length >= 30} onClick={() => add(a)} aria-label={`Add ${a.name}`} data-testid={`walk-button-add-stop-${a.id}`}><Plus size={15} /> {dup ? 'Added' : 'Add'}</button>
                         </div>
                       );

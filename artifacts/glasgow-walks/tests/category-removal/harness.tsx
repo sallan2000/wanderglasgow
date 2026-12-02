@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import AdminCategories from '../../src/AdminCategories';
+import AdminManager from '../../src/AdminManager';
 import '../../src/index.css';
 import '../../src/admin.css';
 
@@ -26,4 +27,5 @@ function Harness() {
   </>;
 }
 
-createRoot(document.getElementById('root')!).render(<Harness />);
+createRoot(document.getElementById('root')!).render(new URLSearchParams(location.search).has('attractions')
+  ? <AdminManager onSignOut={() => {}} onStartingAreaState={() => {}} /> : <Harness />);

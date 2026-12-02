@@ -181,7 +181,7 @@ export default function AdminCategories({ categories, loading, error, needsSetup
           <button className="adm-ibtn" onClick={onClose} aria-label="Close category management" data-testid="button-close-categories"><X size={16} /></button>
         </div>
       </div>
-      <p>Add a category such as Food &amp; drink, Architecture or Nature, or remove one you no longer use. Every attraction must still have exactly one category.</p>
+      <p>Add a category such as Food &amp; drink, Architecture or Nature, or remove one you no longer use. Each attraction needs at least one category; its other categories are kept when you remove one.</p>
       {loading && <p role="status">Loading categories…</p>}
       {error && <div className="adm-msg err" role="alert" data-testid="status-category-load-error">
         {error}

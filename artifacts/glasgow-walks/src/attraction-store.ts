@@ -15,7 +15,7 @@ export const supabase = url && key ? createClient(url, key, {
 export type ManagedAttraction = Attraction & { published: boolean; updatedAt?: string };
 export type AttractionInput = Omit<ManagedAttraction, 'id' | 'updatedAt'>;
 type Row = {
-  id: string; name: string; description: string; place: string; theme: Theme;
+  id: string; name: string; description: string; place: string; theme: Theme; categories?: Theme[];
   latitude: number; longitude: number; published: boolean; updated_at: string;
   step_free_access?: AccessState; accessible_toilet?: AccessState; seating?: AccessState; access_notes?: string;
 };
@@ -25,6 +25,9 @@ export class CatalogueError extends Error {
 }
 const missingSchema = (error: { code?: string }) => ['PGRST205', 'PGRST202', '42P01', '42883'].includes(error.code ?? '');
 function fail(error: { code?: string; message?: string }): never {
+  if (['PGRST204', '42703'].includes(error.code ?? '') && /\bcategories\b/i.test(error.message ?? '')) {
+    throw new CatalogueError('Multiple categories are not enabled yet. Run the updated categories-upgrade.sql in your Supabase SQL Editor, then refresh.');
+  }
   if (['PGRST204', '42703'].includes(error.code ?? '')) throw new CatalogueError('Access details are not enabled yet. Run access-details-upgrade.sql in your Supabase SQL Editor, then try again.');
   if (missingSchema(error)) throw new CatalogueError('Attraction storage is not set up yet. Run the supplied Supabase setup.sql, then try again.');
   if (error.code === '42501') throw new CatalogueError('Permission denied. This account must be authorised as an attraction administrator.');
@@ -38,7 +41,7 @@ function client() {
 }
 function fromRow(row: Row): ManagedAttraction {
   return { id: row.id, name: row.name, description: row.description, place: row.place,
-    theme: row.theme, lat: Number(row.latitude), lon: Number(row.longitude),
+    theme: row.theme, categories: row.categories ?? [row.theme], lat: Number(row.latitude), lon: Number(row.longitude),
     published: row.published, updatedAt: row.updated_at, access: accessFromRow(row) };
 }
 
@@ -56,9 +59,13 @@ export function validateAttraction(input: AttractionInput): AttractionInput {
   if (data.name.length < 2 || data.name.length > 200) throw new CatalogueError('Use an attraction name between 2 and 200 characters.');
   if (data.description.length < 10 || data.description.length > 5000) throw new CatalogueError('Use a description between 10 and 5,000 characters.');
   if (data.place.length > 300) throw new CatalogueError('Keep the address or location label under 300 characters.');
-  if (typeof data.theme !== 'string' || data.theme.trim().length < 2 || data.theme.length > 40 || data.theme.toLowerCase() === 'all') {
-    throw new CatalogueError('Choose exactly one existing attraction category.');
+  const categories = input.categories ?? [input.theme];
+  if (!Array.isArray(categories) || !categories.length || new Set(categories).size !== categories.length ||
+      categories.some(name => typeof name !== 'string' || name !== name.trim() || name.length < 2 || name.length > 40 || name.toLowerCase() === 'all')) {
+    throw new CatalogueError('Choose one or more distinct categories from the shared list.');
   }
+  data.categories = [...categories];
+  data.theme = categories[0];
   if (!Number.isFinite(data.lat) || data.lat < -90 || data.lat > 90 ||
       !Number.isFinite(data.lon) || data.lon < -180 || data.lon > 180) throw new CatalogueError('Enter valid latitude and longitude coordinates, or select a point on the map.');
   if (typeof data.published !== 'boolean') throw new CatalogueError('Choose whether the attraction is published.');
@@ -238,7 +245,7 @@ export function listManagedAttractions() { return readRows(false); }
 
 export async function saveAttraction(input: AttractionInput, existing?: ManagedAttraction): Promise<ManagedAttraction> {
   const valid = validateAttraction(input);
-  const row = { name: valid.name, description: valid.description, place: valid.place, theme: valid.theme,
+  const row = { name: valid.name, description: valid.description, place: valid.place, theme: valid.theme, categories: valid.categories,
     latitude: valid.lat, longitude: valid.lon, published: valid.published,
     step_free_access: valid.access!.stepFree, accessible_toilet: valid.access!.accessibleToilet,
     seating: valid.access!.seating, access_notes: valid.access!.notes };

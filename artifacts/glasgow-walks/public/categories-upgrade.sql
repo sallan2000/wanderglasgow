@@ -1,19 +1,23 @@
 begin;
 -- Custom attraction categories. Re-running this preserves attractions and admin access.
 -- Included in fresh setup.sql and in the standalone categories-upgrade.sql.
-create table if not exists public.glasgow_attraction_categories (
-  name text primary key check (
-    name = btrim(name) and char_length(name) between 2 and 40
-    and lower(name) <> 'all'
-  ),
-  created_at timestamptz not null default now()
-);
+do $setup_categories$
+begin
+  if pg_catalog.to_regclass('public.glasgow_attraction_categories') is null then
+    create table public.glasgow_attraction_categories (
+      name text primary key check (
+        name = btrim(name) and char_length(name) between 2 and 40
+        and lower(name) <> 'all'
+      ),
+      created_at timestamptz not null default now()
+    );
+    insert into public.glasgow_attraction_categories (name)
+      values ('Art'), ('Music'), ('History'), ('Sport');
+  end if;
+end;
+$setup_categories$;
 create unique index if not exists glasgow_attraction_categories_name_unique
   on public.glasgow_attraction_categories (lower(name));
-
-insert into public.glasgow_attraction_categories (name)
-  values ('Art'), ('Music'), ('History'), ('Sport')
-  on conflict do nothing;
 
 alter table public.glasgow_attraction_categories enable row level security;
 revoke all on public.glasgow_attraction_categories from public, anon, authenticated;
@@ -34,6 +38,71 @@ alter table public.glasgow_attractions add constraint glasgow_attractions_theme_
   foreign key (theme) references public.glasgow_attraction_categories(name)
   on update cascade on delete restrict;
 
+-- Keep the former single-category field as a compatibility mirror of the
+-- first category. Older clients can still read and write it during rollout.
+alter table public.glasgow_attractions add column if not exists categories text[];
+update public.glasgow_attractions set categories = array[theme] where categories is null;
+alter table public.glasgow_attractions alter column categories set not null;
+create index if not exists glasgow_attractions_categories_idx on public.glasgow_attractions using gin (categories);
+
+create or replace function glasgow_walks_private.sync_attraction_categories()
+returns trigger language plpgsql security definer set search_path = '' as $$
+declare
+  matched bigint;
+begin
+  if TG_OP = 'INSERT' and new.categories is null then
+    new.categories := array[new.theme];
+  elsif TG_OP = 'UPDATE' and new.categories is not distinct from old.categories then
+    if new.theme is not distinct from old.theme then return new; end if;
+    -- A legacy update replaces the first assignment without losing others.
+    new.categories := array_prepend(new.theme, array_remove(array_remove(old.categories, old.theme), new.theme));
+  end if;
+
+  if coalesce(array_ndims(new.categories), 0) <> 1 or array_lower(new.categories, 1) <> 1 then
+    raise exception using errcode = '23514', message = 'Choose one or more attraction categories.';
+  end if;
+  if array_position(new.categories, null) is not null
+    or cardinality(new.categories) <> (select count(distinct n) from unnest(new.categories) as n) then
+    raise exception using errcode = '23514', message = 'Choose one or more distinct attraction categories.';
+  end if;
+
+  -- Match the locking order used by category removal; prevent concurrent
+  -- deletion of any referenced category, not just the compatibility value.
+  perform c.name from public.glasgow_attraction_categories c
+    where c.name = any(new.categories) order by c.name for key share;
+  get diagnostics matched = row_count;
+  if matched <> cardinality(new.categories) then
+    raise exception using errcode = '23503', message = 'An attraction category no longer exists.';
+  end if;
+  new.theme := new.categories[1];
+  return new;
+end;
+$$;
+-- Row locks require table UPDATE privilege, which is intentionally not granted
+-- to API roles. The trigger only takes locks, validates, and adjusts NEW.
+revoke all on function glasgow_walks_private.sync_attraction_categories() from public, anon, authenticated;
+drop trigger if exists sync_attraction_categories on public.glasgow_attractions;
+create trigger sync_attraction_categories before insert or update of theme, categories on public.glasgow_attractions
+  for each row execute function glasgow_walks_private.sync_attraction_categories();
+
+-- The old foreign key only protects the first category. Also protect all
+-- other memberships from direct SQL deletion or renaming of referenced names.
+create or replace function glasgow_walks_private.guard_assigned_categories()
+returns trigger language plpgsql security definer set search_path = '' as $$
+begin
+  if TG_OP = 'UPDATE' and new.name = old.name then return new; end if;
+  if exists (select 1 from public.glasgow_attractions a where a.categories @> array[old.name]) then
+    raise exception using errcode = '23503', message = 'Reassign attractions before removing or renaming their category.';
+  end if;
+  if TG_OP = 'DELETE' then return old; end if;
+  return new;
+end;
+$$;
+revoke all on function glasgow_walks_private.guard_assigned_categories() from public, anon, authenticated;
+drop trigger if exists guard_assigned_categories on public.glasgow_attraction_categories;
+create trigger guard_assigned_categories before delete or update of name on public.glasgow_attraction_categories
+  for each row execute function glasgow_walks_private.guard_assigned_categories();
+
 -- Category management is one atomic, administrator-only operation. Keep the
 -- curated-walk query dynamic so this upgrade also works before walks are set up.
 create or replace function public.list_attraction_category_usage()
@@ -52,7 +121,7 @@ begin
     select c.name from public.glasgow_attraction_categories as c order by c.name
   loop
     select count(*) into v_attractions
-      from public.glasgow_attractions as a where a.theme = v_name;
+      from public.glasgow_attractions as a where a.categories @> array[v_name];
     v_walks := 0;
     if pg_catalog.to_regclass('public.glasgow_curated_walks') is not null then
       execute 'select count(*) from public.glasgow_curated_walks where theme = $1'
@@ -103,7 +172,7 @@ begin
   end if;
 
   select count(*) into v_attractions
-    from public.glasgow_attractions as a where a.theme = p_category_name;
+    from public.glasgow_attractions as a where a.categories @> array[p_category_name];
   if pg_catalog.to_regclass('public.glasgow_curated_walks') is not null then
     execute 'select count(*) from public.glasgow_curated_walks where theme = $1'
       into v_walks using p_category_name;
@@ -113,7 +182,10 @@ begin
       message = 'Category usage changed while you were reviewing it. Refresh the counts and confirm again.';
   end if;
 
-  update public.glasgow_attractions set theme = p_replacement_name where theme = p_category_name;
+  update public.glasgow_attractions as a set categories = case
+    when p_replacement_name = any(a.categories) then array_remove(a.categories, p_category_name)
+    else array_replace(a.categories, p_category_name, p_replacement_name)
+  end where a.categories @> array[p_category_name];
   get diagnostics v_changed = row_count;
   if v_changed <> v_attractions then
     raise exception using errcode = '40001', message = 'Attractions changed during category removal. Refresh and try again.';

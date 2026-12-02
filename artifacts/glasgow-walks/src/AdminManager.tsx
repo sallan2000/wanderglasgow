@@ -5,6 +5,7 @@ import AdminEditor from './AdminEditor';
 import AdminCategories from './AdminCategories';
 import AdminStartingAreas from './AdminStartingAreas';
 import { DEFAULT_CATEGORIES } from './tours';
+import { attractionCategories } from './attractions';
 
 type Editing = { item?: ManagedAttraction; key: number } | null;
 type Props = { onSignOut: () => void; onStartingAreaState: (dirty: boolean, locked: boolean) => void };
@@ -84,10 +85,18 @@ export default function AdminManager({ onSignOut, onStartingAreaState }: Props) 
     setCategoryError('');
     setCategoryNeedsSetup(false);
     setCategories(current => current.filter(category => category !== name));
-    setItems(current => current.map(item => item.theme === name ? { ...item, theme: replacement } : item));
+    setItems(current => current.map(item => {
+      const assigned = attractionCategories(item);
+      if (!assigned.includes(name)) return item;
+      const next = assigned.includes(replacement) ? assigned.filter(category => category !== name) :
+        assigned.map(category => category === name ? replacement : category);
+      return { ...item, theme: next[0], categories: next };
+    }));
+    // Reassignment advances the server-owned concurrency tokens.
+    void load();
     setTheme(current => current === name ? 'All' : current);
   };
-  const categoryOptions = useMemo(() => sortCategoryNames([...categories, ...items.map(item => item.theme)]), [categories, items]);
+  const categoryOptions = useMemo(() => sortCategoryNames([...categories, ...items.flatMap(attractionCategories)]), [categories, items]);
 
   useEffect(() => {
     if (!dirty && !startDirty) return;
@@ -138,7 +147,7 @@ export default function AdminManager({ onSignOut, onStartingAreaState }: Props) 
 
   const shown = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return items.filter((i) => (theme === 'All' || i.theme === theme) && (status === 'All' || (status === 'Published') === i.published)
+    return items.filter((i) => (theme === 'All' || attractionCategories(i).includes(theme)) && (status === 'All' || (status === 'Published') === i.published)
       && (access === 'All' || i.access?.stepFree === access) && (!s || i.name.toLowerCase().includes(s) || i.place.toLowerCase().includes(s)));
   }, [items, q, theme, status, access]);
 
@@ -188,7 +197,7 @@ export default function AdminManager({ onSignOut, onStartingAreaState }: Props) 
             {shown.map((i) => (
               <article key={i.id} className={`adm-row${fresh === i.id ? ' fresh' : ''}`} data-testid={`row-attraction-${i.id}`}>
                 <div>
-                  <div className="adm-kick"><span>{i.theme}</span><span className={`adm-badge${i.published ? '' : ' draft'}`}>{i.published ? 'Published' : 'Draft'}</span></div>
+                  <div className="adm-kick"><span>{attractionCategories(i).join(' · ')}</span><span className={`adm-badge${i.published ? '' : ' draft'}`}>{i.published ? 'Published' : 'Draft'}</span></div>
                   <h3>{i.name}</h3><p>{i.place || 'No address given'}</p>
                   {i.access?.stepFree === 'yes' && <span className="adm-hint" data-testid={`access-stepfree-${i.id}`}>Step-free entrance</span>}
                 </div>
