@@ -2,46 +2,68 @@ import { useCallback, useRef, useState } from 'react';
 
 // Retry only the background layer, never the map or its route/pin overlays.
 export function useMapTiles() {
-  const layer = useRef<any>(null);
+  const binding = useRef<{ retry: () => void } | null>(null);
   const [failed, setFailed] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const attach = useCallback((L: any, map: any) => {
     setFailed(false);
     setRetrying(false);
-    let batchFailed = false;
-    let loaded = 0;
-    const tiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      maxZoom: 19,
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap contributors</a>',
-    });
-    layer.current = tiles;
-    const handlers = {
-      loading: () => { batchFailed = false; loaded = 0; },
-      tileerror: () => { batchFailed = true; setFailed(true); },
-      tileload: () => { loaded++; },
-      load: () => {
-        // One successful tile must not hide a partial provider failure.
-        if (!batchFailed && loaded > 0) setFailed(false);
-        setRetrying(false);
-      },
+    let disconnect: (() => void) | undefined;
+    const remove = () => {
+      const cleanup = disconnect;
+      disconnect = undefined;
+      cleanup?.();
     };
-    tiles.on(handlers);
-    try {
+    const connect = () => {
+      let batchFailed = false;
+      let loaded = 0;
+      const tiles = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+        maxZoom: 19,
+        attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
+      });
+      const handlers = {
+        loading: () => { batchFailed = false; loaded = 0; },
+        tileerror: () => { batchFailed = true; setFailed(true); },
+        tileload: () => { loaded++; },
+        load: () => {
+          // One successful tile must not hide a partial provider failure.
+          if (!batchFailed && loaded > 0) setFailed(false);
+          setRetrying(false);
+        },
+      };
+      disconnect = () => {
+        tiles.off(handlers);
+        tiles.remove();
+      };
+      tiles.on(handlers);
       tiles.addTo(map);
+    };
+    const session = { retry: () => {
+      setRetrying(true);
+      try {
+        // Redraw can reuse an in-flight Leaflet batch. A new layer isolates its events.
+        remove();
+        connect();
+      } catch {
+        remove();
+        setFailed(true);
+        setRetrying(false);
+      }
+    } };
+    try {
+      connect();
     } catch (error) {
-      tiles.off(handlers);
-      layer.current = null;
+      remove();
       throw error;
     }
+    binding.current = session;
     return () => {
-      tiles.off(handlers);
-      if (layer.current === tiles) layer.current = null;
+      if (binding.current === session) binding.current = null;
+      remove();
     };
   }, []);
   const retry = useCallback(() => {
-    if (!layer.current) return;
-    setRetrying(true);
-    layer.current.redraw();
+    binding.current?.retry();
   }, []);
   return { attach, failed, retrying, retry };
 }

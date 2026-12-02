@@ -25,12 +25,12 @@ const L = {
   tileLayer: () => {
     const layer = {
       handlers: {},
-      redraws: 0,
+      removed: 0,
       on(handlers) { this.handlers = handlers; },
       off() { this.handlers = {}; },
-      addTo(map) { this.map = map; if (map.throw) throw Error('Construction failed'); },
+      addTo(map) { this.map = map; if (map.throw) throw Error('Construction failed'); this.fire('loading'); },
       fire(name) { this.handlers[name]?.(); },
-      redraw() { this.redraws++; this.fire('loading'); },
+      remove() { this.removed++; },
     };
     layers.push(layer);
     return layer;
@@ -46,38 +46,58 @@ assert.equal(state[0], true, 'A tile failure is immediately visible');
 layer.fire('tileload');
 layer.fire('load');
 assert.equal(state[0], true, 'Partial success must not hide failed tiles');
+layer.fire('loading');
+layer.fire('tileerror');
 tiles.retry();
+const failedRetry = layers[1];
 assert.equal(state[1], true);
 assert.equal(state[0], true, 'Keep the notice while retrying');
-assert.equal(layer.redraws, 1);
+assert.equal(layer.removed, 1);
+assert.equal(failedRetry.map, map);
 assert.deepEqual(map, original, 'Retry must preserve overlays and view');
-layer.fire('tileerror');
-layer.fire('load');
+failedRetry.fire('tileerror');
+failedRetry.fire('load');
 assert.equal(state[0], true, 'A failed retry retains the notice');
 assert.equal(state[1], false, 'A failed retry can be retried again');
 tiles.retry();
-layer.fire('tileload');
-layer.fire('load');
+const active = layers[2];
+assert.equal(failedRetry.removed, 1);
+failedRetry.fire('tileerror');
+failedRetry.fire('load');
+assert.equal(state[1], true, 'Old batches cannot end an active retry');
+active.fire('tileload');
+active.fire('load');
 assert.equal(state[0], false, 'A fully successful retry clears the notice');
 assert.equal(state[1], false);
-layer.fire('loading');
-layer.fire('tileerror');
-layer.fire('load');
+active.fire('loading');
+active.fire('tileerror');
+active.fire('load');
 assert.equal(state[0], true, 'A later pan/zoom failure is reported');
-layer.fire('loading');
-layer.fire('load');
+active.fire('loading');
+active.fire('load');
 assert.equal(state[0], true, 'No newly loaded tiles is not proof of recovery');
-layer.fire('loading');
-layer.fire('tileload');
-layer.fire('load');
+active.fire('loading');
+active.fire('tileload');
+active.fire('load');
 assert.equal(state[0], false, 'Normal successful tile loading also recovers');
+map.throw = true;
+tiles.retry();
+assert.equal(state[0], true, 'Could not construct replacement tiles');
+assert.equal(state[1], false, 'Construction failure permits another retry');
+assert.equal(layers[3].removed, 1);
+delete map.throw;
+tiles.retry();
+const last = layers[4];
+last.fire('tileload');
+last.fire('load');
 detach();
-layer.fire('tileerror');
+last.fire('tileerror');
 tiles.retry();
 assert.equal(state[0], false, 'Unmounted events cannot change status');
-assert.equal(layer.redraws, 2, 'Retry after cleanup is a no-op');
+assert.equal(last.removed, 1, 'Cleanup retires the current layer');
+assert.equal(layers.length, 5, 'Retry after cleanup is a no-op');
 assert.throws(() => tiles.attach(L, { throw: true }), /Construction failed/);
-assert.equal(Object.keys(layers[1].handlers).length, 0, 'Construction failure removes listeners');
+assert.equal(Object.keys(layers[5].handlers).length, 0, 'Construction failure removes listeners');
 const detachNew = tiles.attach(L, {});
 assert.equal(state[0], false, 'A new map starts without a stale warning');
 detachNew();

@@ -146,6 +146,7 @@ test('admin can place and edit a pin while background tiles fail and recover', a
   await openMapFixture(page, 'admin');
   await expect(page.locator('.leaflet-container')).toBeVisible();
   await expect.poll(() => markerCoordinates(page)).toEqual([55.86, -4.25]);
+  await expect.poll(() => page.evaluate(() => window.mapFixture.resized)).toBeGreaterThan(0);
   await expect.poll(() => page.evaluate(() => {
     let tiles;
     window.mapFixture.live[0].eachLayer(layer => { if (layer._url) tiles = layer; });
@@ -166,57 +167,68 @@ test('admin can place and edit a pin while background tiles fail and recover', a
     return background;
   });
   await page.evaluate(layer => {
-    const redraw = layer.redraw.bind(layer);
-    layer.redrawCalls = 0;
     layer.observedTileErrors = 0;
     layer.on('tileerror', () => { layer.observedTileErrors++; });
-    layer.redraw = function(...args) {
-      this.redrawCalls++;
-      return redraw(...args);
-    };
   }, tiles);
-  // Moving the pin can start another tile batch while Playwright is clicking.
-  // Keep every batch failing until the Retry click actually invokes redraw.
-  options.shouldFailTileRequest = () => tiles.evaluate(layer => layer.redrawCalls === 0);
-  await page.evaluate(layer => layer.fire('tileerror'), tiles);
-  const notice = page.getByTestId('status-picker-map-tiles-error');
-  await expect(notice).toBeVisible();
-  await expect(notice).toContainText('Your selected pin and coordinates are unchanged.');
+  let releaseHeld;
+  const hold = new Promise(resolve => { releaseHeld = resolve; });
+  let failingRequests = 0;
+  options.shouldFailTileRequest = async () => {
+    const originalBatch = await tiles.evaluate(layer => window.mapFixture.live[0].hasLayer(layer));
+    if (!originalBatch) return false;
+    if (++failingRequests === 1) return true;
+    // Chromium can share an in-flight image request with the replacement layer.
+    await hold;
+    return false;
+  };
+  try {
+    await page.evaluate(layer => layer.fire('tileerror'), tiles);
+    const notice = page.getByTestId('status-picker-map-tiles-error');
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText('Your selected pin and coordinates are unchanged.');
 
-  // Pin placement remains available even though the background warning is shown.
-  await page.evaluate(() => window.mapFixture.live[0].fire('click', {
-    latlng: { lat: 55.87123456, lng: -4.28123456 },
-  }));
-  await expect(page.getByTestId('fixture-picked')).toHaveText('1:55.871235,-4.281235');
-  await expect(page.getByTestId('fixture-input-latitude')).toHaveValue('55.871235');
-  await expect(page.getByTestId('fixture-input-longitude')).toHaveValue('-4.281235');
-  await expect.poll(() => markerCoordinates(page)).toEqual([55.871235, -4.281235]);
+    // Pin placement remains available even though the background warning is shown.
+    await page.evaluate(() => window.mapFixture.live[0].fire('click', {
+      latlng: { lat: 55.87123456, lng: -4.28123456 },
+    }));
+    await expect(page.getByTestId('fixture-picked')).toHaveText('1:55.871235,-4.281235');
+    await expect(page.getByTestId('fixture-input-latitude')).toHaveValue('55.871235');
+    await expect(page.getByTestId('fixture-input-longitude')).toHaveValue('-4.281235');
+    await expect.poll(() => markerCoordinates(page)).toEqual([55.871235, -4.281235]);
 
-  // Manual coordinates also update the selected pin while tiles are unavailable.
-  await page.getByTestId('fixture-input-latitude').fill('55.88');
-  await page.getByTestId('fixture-input-longitude').fill('-4.27');
-  await expect.poll(() => markerCoordinates(page)).toEqual([55.88, -4.27]);
-  await expect(notice).toBeVisible();
-  await expect.poll(() => page.evaluate(layer => layer.observedTileErrors, tiles)).toBeGreaterThan(1);
+    // Manual coordinates also update the selected pin while tiles are unavailable.
+    await page.getByTestId('fixture-input-latitude').fill('55.88');
+    await page.getByTestId('fixture-input-longitude').fill('-4.27');
+    await expect.poll(() => markerCoordinates(page)).toEqual([55.88, -4.27]);
+    await expect(notice).toBeVisible();
+    await expect.poll(() => page.evaluate(layer => layer.observedTileErrors, tiles)).toBeGreaterThan(1);
 
-  await page.getByTestId('button-picker-map-tiles-retry').click();
-  await expect.poll(() => page.evaluate(layer => layer.redrawCalls, tiles)).toBe(1);
-  await expect(notice).toHaveCount(0);
-  await expect(page.getByTestId('fixture-input-latitude')).toHaveValue('55.88');
-  await expect(page.getByTestId('fixture-input-longitude')).toHaveValue('-4.27');
-  await expect.poll(() => markerCoordinates(page)).toEqual([55.88, -4.27]);
-  expect(await page.evaluate(([activeMap, activePin]) => ({
-    sameMap: window.mapFixture.live[0] === activeMap,
-    samePin: (() => {
-      let pin;
-      window.mapFixture.live[0].eachLayer(layer => {
-        if (typeof layer.getLatLng === 'function') pin = layer;
-      });
-      return pin === activePin;
-    })(),
-    created: window.mapFixture.created,
-    removed: window.mapFixture.removed,
-  }), [map, marker])).toEqual({ sameMap: true, samePin: true, created: 1, removed: 0 });
+    await expect.poll(() => failingRequests).toBeGreaterThan(1);
+    expect(await tiles.evaluate(layer => layer.isLoading()), 'The failed batch is still in flight at retry').toBe(true);
+    await page.getByTestId('button-picker-map-tiles-retry').click();
+    await expect.poll(() => tiles.evaluate(layer => window.mapFixture.live[0].hasLayer(layer))).toBe(false);
+    releaseHeld();
+    await expect(notice).toHaveCount(0);
+    await tiles.evaluate(layer => layer.fire('tileerror'));
+    await expect(notice).toHaveCount(0);
+    await expect(page.getByTestId('fixture-input-latitude')).toHaveValue('55.88');
+    await expect(page.getByTestId('fixture-input-longitude')).toHaveValue('-4.27');
+    await expect.poll(() => markerCoordinates(page)).toEqual([55.88, -4.27]);
+    expect(await page.evaluate(([activeMap, activePin]) => ({
+      sameMap: window.mapFixture.live[0] === activeMap,
+      samePin: (() => {
+        let pin;
+        window.mapFixture.live[0].eachLayer(layer => {
+          if (typeof layer.getLatLng === 'function') pin = layer;
+        });
+        return pin === activePin;
+      })(),
+      created: window.mapFixture.created,
+      removed: window.mapFixture.removed,
+    }), [map, marker])).toEqual({ sameMap: true, samePin: true, created: 1, removed: 0 });
+  } finally {
+    releaseHeld();
+  }
   await verify();
 });
 
@@ -554,21 +566,17 @@ test('visitor route choices survive tile recovery and ignore errors from a retir
     window.mapFixture.live[0].eachLayer(layer => { if (layer._url) tiles = layer; });
     return tiles;
   });
-  await page.evaluate(tiles => {
-    const redraw = tiles.redraw.bind(tiles);
-    tiles.redrawCalls = 0;
-    tiles.redraw = function(...args) {
-      this.redrawCalls++;
-      return redraw(...args);
-    };
-  }, originalTiles);
-
   const retryClicked = await fireTileErrorAndClickRetry(
     page, originalTiles, 'status-plan-map-tiles-error', 'button-plan-map-tiles-retry',
   );
   expect(retryClicked, 'The visitor tile warning exposes a usable retry button').toBe(true);
-  await expect.poll(() => page.evaluate(tiles => tiles.redrawCalls, originalTiles)).toBe(1);
+  await expect.poll(() => page.evaluate(tiles => window.mapFixture.live[0].hasLayer(tiles), originalTiles)).toBe(false);
   await expect(page.getByTestId('status-plan-map-tiles-error')).toHaveCount(0);
+  const recoveredTiles = await page.evaluateHandle(() => {
+    let tiles;
+    window.mapFixture.live[0].eachLayer(layer => { if (layer._url) tiles = layer; });
+    return tiles;
+  });
   await expect(page.getByTestId('result-plan')).toBeVisible();
   await expect(page.getByTestId('stop-plan-cathedral')).toBeVisible();
   await expect(page.getByTestId('stop-plan-george-square')).toBeVisible();
@@ -620,9 +628,9 @@ test('visitor route choices survive tile recovery and ignore errors from a retir
     window.mapFixture.live[0].eachLayer(layer => { if (layer._url) tiles = layer; });
     return tiles;
   });
-  expect(await page.evaluate(([oldLayer, newLayer]) => oldLayer !== newLayer, [originalTiles, activeTiles])).toBe(true);
+  expect(await page.evaluate(([oldLayer, newLayer]) => oldLayer !== newLayer, [recoveredTiles, activeTiles])).toBe(true);
 
-  await page.evaluate(tiles => tiles.fire('tileerror'), originalTiles);
+  await page.evaluate(tiles => tiles.fire('tileerror'), recoveredTiles);
   await expect(page.getByTestId('status-plan-map-tiles-error')).toHaveCount(0);
   await expect(page.getByTestId('result-plan')).toBeVisible();
   await expect(page.getByTestId('button-radius-4')).toHaveAttribute('aria-pressed', 'true');
