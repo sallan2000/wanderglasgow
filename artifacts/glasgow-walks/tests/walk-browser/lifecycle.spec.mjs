@@ -138,6 +138,14 @@ test('tile retry reuses the map and later errors are reported only for active ti
   await expect(page.getByTestId('walk-status-map-error')).toHaveCount(0);
   await expect(page.getByTestId('walk-status-tile-error')).toHaveCount(0);
   await expect(page.locator('.leaflet-marker-icon')).toHaveCount(3);
+  const recoveredTiles = await page.evaluateHandle(() => {
+    let tiles;
+    window.mapFixture.live[0].eachLayer(layer => { if (layer._url) tiles = layer; });
+    return tiles;
+  });
+  expect(await page.evaluate(layer => window.mapFixture.live[0].hasLayer(layer), originalTiles)).toBe(false);
+  await page.evaluate(layer => layer.fire('tileerror'), originalTiles);
+  await expect(page.getByTestId('walk-status-tile-error')).toHaveCount(0);
   await expect(page.locator('.leaflet-overlay-pane path')).toHaveCount(1);
   expect(await page.evaluate(map => window.mapFixture.live[0] === map, originalMap)).toBe(true);
   expect(await page.evaluate(() => window.mapFixture.created)).toBe(1);
@@ -147,10 +155,10 @@ test('tile retry reuses the map and later errors are reported only for active ti
   // Hold future redraw/reopen requests, so no successful batch can erase the
   // manually injected failures before their listener ownership is asserted.
   options.holdTiles = true;
-  await page.evaluate(tiles => tiles.redraw(), originalTiles);
+  await page.evaluate(tiles => tiles.redraw(), recoveredTiles);
   await expect.poll(() => options.heldTileRequests ?? 0).toBeGreaterThan(0);
-  // The same active layer remains able to report a later background failure.
-  await page.evaluate(tiles => tiles.fire('tileerror'), originalTiles);
+  // The replacement layer remains able to report a later background failure.
+  await page.evaluate(tiles => tiles.fire('tileerror'), recoveredTiles);
   await expect(page.getByTestId('walk-status-tile-error')).toBeVisible();
 
   // Once the preview is reopened, a detached layer cannot report errors for
@@ -166,8 +174,8 @@ test('tile retry reuses the map and later errors are reported only for active ti
     window.mapFixture.live[0].eachLayer(layer => { if (layer._url) tiles = layer; });
     return tiles;
   });
-  expect(await page.evaluate(([oldLayer, newLayer]) => oldLayer !== newLayer, [originalTiles, activeTiles])).toBe(true);
-  await page.evaluate(tiles => tiles.fire('tileerror'), originalTiles);
+  expect(await page.evaluate(([oldLayer, newLayer]) => oldLayer !== newLayer, [recoveredTiles, activeTiles])).toBe(true);
+  await page.evaluate(tiles => tiles.fire('tileerror'), recoveredTiles);
   await expect(page.getByTestId('walk-status-tile-error')).toHaveCount(0);
   await page.evaluate(tiles => tiles.fire('tileerror'), activeTiles);
   await expect(page.getByTestId('walk-status-tile-error')).toBeVisible();
