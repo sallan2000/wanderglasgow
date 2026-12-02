@@ -169,17 +169,26 @@ export default function AdminManager({ onSignOut, onStartingAreaState }: Props) 
         needsSetup={categoryNeedsSetup} onAdded={categoryAdded} onRemoved={categoryRemoved}
         onRefresh={() => void loadCategories()} onClose={() => setCategoriesOpen(false)} />}
       {startOpen && <AdminStartingAreas onClose={() => setStartOpen(false)} onDirty={setStartDirty} onNavigationState={onStartingAreaState} />}
-      <div className="adm-tools">
+      <div className="adm-tools adm-attraction-filters">
         <input className="adm-in" type="search" placeholder="Search by name or address" aria-label="Search attractions" value={q} onChange={(e) => setQ(e.target.value)} data-testid="input-search" />
-        <select className="adm-in" aria-label="Filter by category" value={theme} onChange={(e) => setTheme(e.target.value)} data-testid="select-theme-filter">
-          {['All', ...categoryOptions].map((t) => <option key={t}>{t}</option>)}
-        </select>
-        <select className="adm-in" aria-label="Filter by status" value={status} onChange={(e) => setStatus(e.target.value)} data-testid="select-status-filter">
-          {['All', 'Published', 'Draft'].map((t) => <option key={t}>{t}</option>)}
-        </select>
-        <select className="adm-in" aria-label="Filter by step-free access" value={access} onChange={(e) => setAccess(e.target.value)} data-testid="select-access-filter">
-          {['All', 'Yes', 'No', 'Unknown'].map((t) => <option key={t}>{t}</option>)}
-        </select>
+        <div>
+          <label className="adm-lab" htmlFor="attraction-filter-category">Category</label>
+          <select id="attraction-filter-category" className="adm-in" value={theme} onChange={(e) => setTheme(e.target.value)} data-testid="select-theme-filter">
+            {['All', ...categoryOptions].map((t) => <option key={t}>{t}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="adm-lab" htmlFor="attraction-filter-status">Publication status</label>
+          <select id="attraction-filter-status" className="adm-in" value={status} onChange={(e) => setStatus(e.target.value)} data-testid="select-status-filter">
+            {['All', 'Published', 'Draft'].map((t) => <option key={t}>{t}</option>)}
+          </select>
+        </div>
+        <div>
+          <label className="adm-lab" htmlFor="attraction-filter-access">Step-free access</label>
+          <select id="attraction-filter-access" className="adm-in" value={access} onChange={(e) => setAccess(e.target.value)} data-testid="select-access-filter">
+            {['All', 'Yes', 'No', 'Unknown'].map((t) => <option key={t}>{t}</option>)}
+          </select>
+        </div>
       </div>
       <div aria-live="polite">{note && <div className="adm-msg ok" data-testid="status-admin-note">{note}</div>}</div>
       {error && <div className="adm-msg err" role="alert" data-testid="status-list-error">{error} <button className="adm-btn link" onClick={() => void load()} data-testid="button-retry-list">Try again</button></div>}
