@@ -175,7 +175,9 @@ test('admin can place and edit a pin while background tiles fail and recover', a
       return redraw(...args);
     };
   }, tiles);
-  options.failTileRequests = true;
+  // Moving the pin can start another tile batch while Playwright is clicking.
+  // Keep every batch failing until the Retry click actually invokes redraw.
+  options.shouldFailTileRequest = () => tiles.evaluate(layer => layer.redrawCalls === 0);
   await page.evaluate(layer => layer.fire('tileerror'), tiles);
   const notice = page.getByTestId('status-picker-map-tiles-error');
   await expect(notice).toBeVisible();
@@ -197,7 +199,6 @@ test('admin can place and edit a pin while background tiles fail and recover', a
   await expect(notice).toBeVisible();
   await expect.poll(() => page.evaluate(layer => layer.observedTileErrors, tiles)).toBeGreaterThan(1);
 
-  options.failTileRequests = false;
   await page.getByTestId('button-picker-map-tiles-retry').click();
   await expect.poll(() => page.evaluate(layer => layer.redrawCalls, tiles)).toBe(1);
   await expect(notice).toHaveCount(0);
