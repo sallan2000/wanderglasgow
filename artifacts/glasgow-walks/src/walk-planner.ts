@@ -1,4 +1,4 @@
-import { attractions, distanceKm, type Attraction, type Position } from './attractions';
+import { attractions, attractionCategories, distanceKm, type Attraction, type Position } from './attractions';
 import type { Theme } from './tours';
 import { matchesAccessPreference, type AccessPreference } from './access-details';
 import { findEfficientOrderAsync, MAX_WALK_CANDIDATES, WalkOptimisationLimitError } from './efficient-walk-order';
@@ -95,7 +95,7 @@ export async function planAttractionWalk(
   }
   const categoryFilter = selectedThemes === null ? null : new Set(selectedThemes);
   const candidates = catalogue
-    .filter(item => categoryFilter === null || categoryFilter.has(item.theme))
+    .filter(item => categoryFilter === null || attractionCategories(item).some(category => categoryFilter.has(category)))
     .filter(item => matchesAccessPreference(item.access, accessPreference))
     .map(item => ({ item, distance: distanceKm(origin, item) }))
     .filter(entry => entry.distance <= options.radiusKm)

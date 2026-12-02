@@ -1,5 +1,73 @@
 import { test, expect } from '@playwright/test';
 
+test('attraction editor saves several categories and the list matches each one', async ({ page }) => {
+  const cors = {
+    'Access-Control-Allow-Origin': 'http://127.0.0.1:4185',
+    'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, PATCH, OPTIONS',
+    'Access-Control-Expose-Headers': 'Content-Range', 'Content-Type': 'application/json',
+  };
+  let row = { id: 'fixture-gallery', name: 'Fixture Gallery', description: 'A fixture description for an attraction.',
+    place: 'Glasgow', theme: 'History', latitude: 55.86, longitude: -4.25, published: true, updated_at: '2026-01-01T00:00:00Z' };
+  const writes = [];
+  const unexpected = [];
+  page.on('pageerror', error => unexpected.push(error.message));
+  await page.route('**/*', async route => {
+    const url = new URL(route.request().url());
+    if (url.hostname === '127.0.0.1') return route.continue();
+    if (url.hostname === 'unpkg.com' || url.hostname.endsWith('.googleapis.com') || url.hostname.endsWith('.gstatic.com')) return route.abort();
+    if (url.hostname !== 'supabase.fixture.invalid') {
+      unexpected.push(url.hostname);
+      return route.abort();
+    }
+    const reply = body => route.fulfill({ headers: { ...cors, 'Content-Range': '0-0/1' }, json: body });
+    const method = route.request().method();
+    if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
+    if (url.pathname === '/rest/v1/glasgow_attraction_categories' && method === 'GET') return reply([{ name: 'Art' }, { name: 'History' }, { name: 'Sport' }]);
+    if (url.pathname === '/rest/v1/glasgow_attractions') {
+      if (method === 'GET') return reply([row]);
+      if (method === 'PATCH') {
+        const body = route.request().postDataJSON();
+        writes.push({ categories: body.categories, theme: body.theme, version: url.searchParams.get('updated_at') });
+        row = { ...row, ...body, updated_at: '2026-01-01T00:01:00Z' };
+        return reply([row]);
+      }
+    }
+    unexpected.push(`${method} ${url.pathname}`);
+    return route.abort();
+  });
+  await page.goto('/tests/category-removal/index.html?attractions');
+  const attraction = page.getByTestId('row-attraction-fixture-gallery');
+  await expect(attraction).toBeVisible();
+  await attraction.getByRole('button', { name: /edit/i }).click();
+  const history = page.getByTestId('toggle-attraction-category-history');
+  const art = page.getByTestId('toggle-attraction-category-art');
+  const save = page.getByTestId('button-save-attraction');
+  await expect(history).toHaveAttribute('aria-pressed', 'true');
+  await history.click();
+  await save.click();
+  await expect(page.getByText('Choose at least one category from the shared list.')).toBeVisible();
+  expect(writes).toEqual([]);
+  await history.click();
+  await art.focus();
+  await page.keyboard.press('Space');
+  await expect(art).toHaveAttribute('aria-pressed', 'true');
+  await save.click();
+  await expect(page.getByTestId('form-attraction')).toHaveCount(0);
+  expect(writes).toEqual([{ categories: ['History', 'Art'], theme: 'History', version: 'eq.2026-01-01T00:00:00Z' }]);
+  const filter = page.getByTestId('select-theme-filter');
+  for (const category of ['Art', 'History']) {
+    await filter.selectOption(category);
+    await expect(attraction).toContainText('History · Art');
+  }
+  await filter.selectOption('Sport');
+  await expect(attraction).toHaveCount(0);
+  await filter.selectOption('Art');
+  await attraction.getByRole('button', { name: /edit/i }).click();
+  await expect(history).toHaveAttribute('aria-pressed', 'true');
+  await expect(art).toHaveAttribute('aria-pressed', 'true');
+  expect(unexpected).toEqual([]);
+});
+
 async function openFixture(page) {
   const state = {
     calls: [], categories: ['Art', 'History', 'Sport'],

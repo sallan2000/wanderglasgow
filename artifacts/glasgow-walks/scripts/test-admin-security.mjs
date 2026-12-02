@@ -38,14 +38,17 @@ try {
   await db.exec(`
     alter table public.glasgow_curated_walks drop constraint glasgow_curated_walks_theme_fkey;
     alter table public.glasgow_attractions drop constraint glasgow_attractions_theme_fkey;
+    drop trigger sync_attraction_categories on public.glasgow_attractions;
+    alter table public.glasgow_attractions drop column categories;
     drop table public.glasgow_attraction_categories;
     alter table public.glasgow_attractions add constraint glasgow_attractions_theme_check
       check (theme in ('Art','Music','History','Sport'));
   `);
-  const beforeUpgrade = await rows('select * from public.glasgow_attractions order by id');
+  const beforeUpgrade = await rows('select to_jsonb(a) - \'updated_at\' as record from public.glasgow_attractions a order by id');
   const upgrade = await readFile('public/categories-upgrade.sql', 'utf8');
   await db.exec(upgrade);
-  assert.deepEqual(await rows('select * from public.glasgow_attractions order by id'), beforeUpgrade);
+  assert.deepEqual(await rows('select to_jsonb(a) - \'updated_at\' as record from public.glasgow_attractions a order by id'),
+    beforeUpgrade.map(({ record }) => ({ record: { ...record, categories: [record.theme] } })));
   checks++;
   await db.exec(upgrade);
   check((await rows('select * from public.glasgow_attraction_categories')).length === 4, 'Category upgrade can be safely re-run');
@@ -199,14 +202,32 @@ try {
   await denied("insert into public.glasgow_attraction_categories (name) values ('')", '23514');
   await denied("insert into public.glasgow_attraction_categories (name) values (repeat('x',41))", '23514');
   await db.exec("insert into public.glasgow_attractions (id,name,description,theme,latitude,longitude,published) values ('custom-category-stop','Admin cafe','A real description for this cafe.','Food & drink',55.8609,-4.2514,true)");
+  assert.deepEqual((await rows("select categories from public.glasgow_attractions where id='custom-category-stop'"))[0].categories, ['Food & drink']); checks++;
   await denied("update public.glasgow_attractions set theme='Unknown category' where id='custom-category-stop'", '23503');
+  await db.exec("update public.glasgow_attractions set categories=array['Food & drink','History','Music'] where id='custom-category-stop'");
+  await db.exec("update public.glasgow_attractions set theme='Art' where id='custom-category-stop'");
+  assert.deepEqual((await rows("select categories from public.glasgow_attractions where id='custom-category-stop'"))[0].categories,
+    ['Art', 'History', 'Music']); checks++;
+  await db.exec("update public.glasgow_attractions set theme='Food & drink' where id='custom-category-stop'");
+  await denied("update public.glasgow_attractions set categories=array['History','Missing'] where id='custom-category-stop'", '23503');
+  await denied("update public.glasgow_attractions set categories=array['History','History'] where id='custom-category-stop'", '23514');
+  await denied("update public.glasgow_attractions set categories=array[]::text[] where id='custom-category-stop'", '23514');
+  await denied("update public.glasgow_attractions set categories=array['History',null] where id='custom-category-stop'", '23514');
   await as('anon');
   check((await rows("select name from public.glasgow_attraction_categories where name='Food & drink'")).length === 1, 'Custom categories visible to a separate public session');
-  check((await rows("select theme from public.glasgow_attractions where id='custom-category-stop'"))[0].theme === 'Food & drink', 'Published attractions retain their new category for visitors');
+  assert.deepEqual((await rows("select theme,categories from public.glasgow_attractions where id='custom-category-stop'"))[0],
+    { theme: 'Food & drink', categories: ['Food & drink', 'History', 'Music'] }); checks++;
   await denied("select * from public.list_attraction_category_usage()", '42501');
   await denied("select * from public.remove_attraction_category('Food & drink','History',1,1)", '42501');
   await as('authenticated', admin);
   await denied("delete from public.glasgow_attraction_categories where name='Food & drink'", '42501');
+  await db.exec('reset role');
+  await db.exec("insert into public.glasgow_attraction_categories (name) values ('Secondary fixture')");
+  await db.exec("update public.glasgow_attractions set categories=array_append(categories,'Secondary fixture') where id='custom-category-stop'");
+  await denied("delete from public.glasgow_attraction_categories where name='Secondary fixture'", '23503');
+  await denied("update public.glasgow_attraction_categories set name='Renamed fixture' where name='Secondary fixture'", '23503');
+  await db.exec("update public.glasgow_attractions set categories=array_remove(categories,'Secondary fixture') where id='custom-category-stop'");
+  await as('authenticated', admin);
   await db.query(
     "insert into public.glasgow_curated_walks (id,title,subtitle,theme,stops,distance_km,minutes,published) values ('food-category-walk','Food category walk','A preserved walk with a replacement category.','Food & drink',$1::jsonb,2.4,32,true)",
     [JSON.stringify(snapshotStops)],
@@ -217,12 +238,12 @@ try {
   await denied("select * from public.list_attraction_category_usage()", '42501');
   await denied("select * from public.remove_attraction_category('Food & drink','History',1,1)", '42501');
   await as('authenticated', admin);
-  await db.exec("insert into public.glasgow_attractions (id,name,description,theme,latitude,longitude,published) values ('late-food-stop','Another cafe','A sufficiently long description for the concurrent addition.','Food & drink',55.861,-4.252,true)");
+  await db.exec("insert into public.glasgow_attractions (id,name,description,categories,latitude,longitude,published) values ('late-food-stop','Another cafe','A sufficiently long description for the concurrent addition.',array['Art','Food & drink'],55.861,-4.252,true)");
   await assert.rejects(
     db.query("select * from public.remove_attraction_category('Food & drink','History',1,1)"),
     error => error.code === '40001',
   ); checks++;
-  check((await rows("select count(*)::integer as n from public.glasgow_attractions where theme='Food & drink'"))[0].n === 2,
+  check((await rows("select count(*)::integer as n from public.glasgow_attractions where 'Food & drink'=any(categories)"))[0].n === 2,
     'Changed usage makes removal stop before moving any attractions');
   const updatedPreview = await rows("select * from public.list_attraction_category_usage() where category_name='Food & drink'");
   assert.deepEqual(updatedPreview, [{ category_name: 'Food & drink', attraction_count: 2, curated_walk_count: 1 }]); checks++;
@@ -234,9 +255,11 @@ try {
   assert.deepEqual(removed, [{ attractions_moved: 2, curated_walks_moved: 1 }]); checks++;
   check((await rows("select count(*)::integer as n from public.glasgow_attraction_categories where name='Food & drink'"))[0].n === 0,
     'Category removal deletes only the chosen category');
-  check((await rows("select count(*)::integer as n from public.glasgow_attractions where theme='Food & drink'"))[0].n === 0 &&
+  check((await rows("select count(*)::integer as n from public.glasgow_attractions where 'Food & drink'=any(categories)"))[0].n === 0 &&
     (await rows("select count(*)::integer as n from public.glasgow_curated_walks where theme='Food & drink'"))[0].n === 0,
     'The transaction reassigns all referencing attractions and curated walks');
+  assert.deepEqual(await rows("select theme,categories from public.glasgow_attractions where id in ('custom-category-stop','late-food-stop') order by id"),
+    [{ theme: 'History', categories: ['History', 'Music'] }, { theme: 'Art', categories: ['Art', 'History'] }]); checks++;
   check((await rows("select description,latitude,longitude,step_free_access,accessible_toilet,seating,access_notes from public.glasgow_attractions where id='custom-category-stop'"))[0].description === 'A real description for this cafe.',
     'Reassignment preserves the attraction record and its access details');
   check((await rows("select stops,distance_km,minutes from public.glasgow_curated_walks where id='food-category-walk'"))[0].stops.length === 2,
@@ -273,7 +296,8 @@ try {
   await db.exec('reset role');
   await db.exec(setup);
   check((await rows("select id from public.glasgow_attractions where id='celtic-park'")).length === 0, 'Re-running setup never resurrects deleted seed entries');
-  check((await rows("select theme from public.glasgow_attractions where id='custom-category-stop'"))[0].theme === 'History', 'Re-running setup preserves category reassignment');
+  assert.deepEqual((await rows("select theme,categories from public.glasgow_attractions where id='custom-category-stop'"))[0],
+    { theme: 'History', categories: ['History', 'Music'] }); checks++;
   await db.exec(walkUpgrade);
   check((await rows("select id from public.glasgow_curated_walks where id='art-mile'")).length === 0, 'Re-running upgrades never resurrects deleted original walks');
   check((await rows("select subtitle from public.glasgow_curated_walks where id='kelvingrove-culture'"))[0].subtitle.startsWith('An edited'), 'Re-running upgrades preserves edits to original walks');

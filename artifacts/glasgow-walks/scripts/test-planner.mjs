@@ -221,6 +221,15 @@ try {
     const customCombined = await planAttractionWalk(origin, { theme: ['Art', 'Food & drink'], radiusKm: 2, maxStops: 3 }, undefined, customUnionCatalogue);
     assert(customCombined.stops.some(item => item.theme === 'Food & drink') && customCombined.stops.some(item => item.theme === 'Art'), 'New custom categories combine with existing ones');
     assert(customCombined.nearby.every(item => ['Art', 'Food & drink'].includes(item.theme)));
+    const shared = { ...unionCatalogue[0], categories: ['History', 'Art'] };
+    customMatrix = [[0, 100], [100, 0]];
+    const secondaryMatch = await planAttractionWalk(origin, { theme: 'Art', radiusKm: 2, maxStops: 3 }, undefined, [shared]);
+    assert.deepEqual(secondaryMatch.stops.map(item => item.id), [shared.id]);
+    const bothMatch = await planAttractionWalk(origin, { theme: ['Art', 'History'], radiusKm: 2, maxStops: 3 }, undefined, [shared]);
+    assert.deepEqual(bothMatch.nearby.map(item => item.id), [shared.id]);
+    assert.deepEqual(bothMatch.stops.map(item => item.id), [shared.id]);
+    assert.equal(lastTableCoordinates.length, 2, 'An attraction matching two categories is routed only once');
+    customMatrix = null;
     const beforeInvalidSelection = requests;
     for (const theme of [[], [''], ['Art', ''], ['Art', null]]) {
       await assert.rejects(planAttractionWalk(origin, { theme, radiusKm: 2, maxStops: 3 }, undefined, unionCatalogue),

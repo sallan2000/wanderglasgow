@@ -9,7 +9,13 @@ export type Attraction = Position & {
   description: string;
   place: string;
   theme: Theme;
+  categories?: Theme[];
 };
+
+// Legacy API rows and bundled fallback sights have one category.
+export function attractionCategories(attraction: Attraction): Theme[] {
+  return attraction.categories ?? [attraction.theme];
+}
 
 // Original catalogue: used by the one-time Supabase seed and explicitly
 // labelled visitor planning before shared storage is installed.
