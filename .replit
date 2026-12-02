@@ -21,3 +21,9 @@ timeoutMs = 180000
 
 [nix]
 channel = "stable-25_05"
+
+[userenv]
+
+[userenv.shared]
+DEV_SERVER_REMOTE = "1"
+DEV_SERVER_ALLOWED_HOSTS = "77b8ced3-28f9-49ca-a3a2-f9153b450fdf-00-1g4yrc3lhjrx4.worf.replit.dev"
