@@ -36,6 +36,17 @@ test('attraction editor saves several categories and the list matches each one',
     return route.abort();
   });
   await page.goto('/tests/category-removal/index.html?attractions');
+  for (const [name, id] of [['Category', 'select-theme-filter'], ['Publication status', 'select-status-filter'], ['Step-free access', 'select-access-filter']]) {
+    await expect(page.getByText(name, { exact: true }).and(page.locator('label'))).toBeVisible();
+    await expect(page.getByRole('combobox', { name, exact: true })).toHaveAttribute('data-testid', id);
+  }
+  await page.setViewportSize({ width: 360, height: 800 });
+  await expect.poll(() => page.locator('.adm-tools').evaluate(panel =>
+    [...panel.querySelectorAll('select')].every(select => {
+      const rect = select.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= window.innerWidth;
+    }))).toBe(true);
+  await page.setViewportSize({ width: 1280, height: 900 });
   const attraction = page.getByTestId('row-attraction-fixture-gallery');
   await expect(attraction).toBeVisible();
   await attraction.getByRole('button', { name: /edit/i }).click();
