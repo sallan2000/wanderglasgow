@@ -452,6 +452,21 @@ test('attraction search distance explains its start-distance and separate walk-l
   await verify();
 });
 
+test('planner recovery widens the radius and uses it on the first retry', async ({ page }) => {
+  const verify = await isolateMaps(page);
+  await openMapFixture(page, 'planner');
+  await page.evaluate(() => { window.plannerFixture.minimumRadiusKm = 3; });
+  await page.getByTestId('button-mode-nearby').click();
+  await page.getByTestId('button-start-centre').click();
+  await page.getByTestId('button-plan-route').click();
+  await expect(page.getByTestId('status-planner-error')).toContainText('No attractions in range.');
+  await page.getByTestId('action-recovery-radius-up').click();
+  await expect(page.getByTestId('result-plan')).toBeVisible();
+  await expect(page.getByTestId('button-radius-3')).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => window.plannerFixture.planCalls.map(call => call.options.radiusKm))).toEqual([2, 3]);
+  await verify();
+});
+
 test('stop target starts at three and 6+ warns when the itinerary has more than seven stops', async ({ page }) => {
   const verify = await isolateMaps(page);
   await openMapFixture(page, 'planner');

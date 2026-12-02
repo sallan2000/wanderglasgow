@@ -22,7 +22,8 @@ try {
   const schema = await readFile(resolve('supabase/schema.sql'), 'utf8');
   const categories = await readFile(resolve('supabase/categories.sql'), 'utf8');
   const accessDetails = await readFile(resolve('supabase/access-details.sql'), 'utf8');
-  const walkSchema = await readFile(resolve('supabase/curated-walks.sql'), 'utf8');
+  const walkAccess = await readFile(resolve('supabase/curated-walk-access.sql'), 'utf8');
+  const walkSchema = walkAccess + '\n' + await readFile(resolve('supabase/curated-walks.sql'), 'utf8');
   const startingAreas = await readFile(resolve('supabase/starting-areas.sql'), 'utf8');
   const walkValues = tours.map(t => `(${[t.id, t.title, t.subtitle, t.theme].map(quote).join(', ')}, ${quote(JSON.stringify(t.stops))}::jsonb, ${t.distanceKm}, ${t.minutes}, true)`).join(',\n');
   const walkSeed = `
@@ -61,6 +62,7 @@ notify pgrst, 'reload schema';
   await writeFile(resolve('public/email-delivery-upgrade.sql'), await readFile(resolve('supabase/email-delivery.sql'), 'utf8'));
   await writeFile(resolve('public/categories-upgrade.sql'), 'begin;\n' + categories + "\ncommit;\nnotify pgrst, 'reload schema';\n");
   await writeFile(resolve('public/curated-walks-upgrade.sql'), 'begin;\n' + categories + '\n' + walkSchema + walkSeed + "\ncommit;\nnotify pgrst, 'reload schema';\n");
+  await writeFile(resolve('public/curated-walk-access-upgrade.sql'), 'begin;\n' + walkAccess + '\ncommit;\n');
   console.log(`Generated Supabase setup with ${attractions.length} real attractions and ${tours.length} curated walks. Re-running it preserves edits and deletions.`);
 } finally {
   await rm(temp, { recursive: true, force: true });

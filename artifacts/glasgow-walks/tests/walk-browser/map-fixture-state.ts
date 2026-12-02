@@ -25,6 +25,7 @@ export const fixtureAttractions: Attraction[] = [
 export const mapFixtureState = {
   catalogueLoads: 0,
   includeManyStops: false,
+  minimumRadiusKm: 0,
   planCalls: [] as { origin: Position; options: PlannerOptions }[],
 };
 

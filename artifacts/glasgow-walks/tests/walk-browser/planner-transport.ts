@@ -19,6 +19,9 @@ export async function planAttractionWalk(
   _catalogue?: Attraction[],
 ): Promise<PlannedWalk> {
   mapFixtureState.planCalls.push({ origin: { ...origin }, options: structuredClone(options) });
+  if (options.radiusKm < mapFixtureState.minimumRadiusKm) {
+    throw new WalkPlanningError('No attractions in range.', 'empty');
+  }
   const stops = mapFixtureState.includeManyStops
     ? Array.from({ length: 8 }, (_, index) => {
       const base = fixtureAttractions[index % fixtureAttractions.length];
