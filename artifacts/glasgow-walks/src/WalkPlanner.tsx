@@ -56,7 +56,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
     run.current++;
     abort.current?.abort();
     abort.current = null;
-    setStatus('idle'); setError(''); setCatalogueNotice(''); setPlan(null); setMapStatus('loading');
+    setStatus('idle'); setError(''); setWalkPlanningError(null); setCatalogueNotice(''); setPlan(null); setMapStatus('loading');
   };
   useEffect(() => () => { run.current++; abort.current?.abort(); }, []);
   useEffect(() => {
@@ -67,18 +67,27 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
   }, [entry]);
 
   const change = (fn: () => void) => { cancel(); fn(); };
-  const startReady = start === 'gps' || (!startingAreas.loading && !startingAreas.error && startingAreas.areas.some(area => area.id === start));
-  const ready = startReady && (mode === 'nearby' || (mode === 'theme' && themes.length > 0 && !categoriesLoading && !categoriesError && themes.every(theme => categories.includes(theme))));
+  const options: PlannerOptions = {
+    theme: mode === 'theme' ? themes : 'All',
+    radiusKm: radius,
+    maxStops,
+    accessPreference,
+  };
+  const isStartReady = (chosenStart: Start) => chosenStart === 'gps' || (!startingAreas.loading && !startingAreas.error && startingAreas.areas.some(area => area.id === chosenStart));
+  const startReady = isStartReady(start);
+  const canPlan = (chosenStart: Start, chosenMode: Mode | null) => isStartReady(chosenStart) &&
+    (chosenMode === 'nearby' || (chosenMode === 'theme' && themes.length > 0 && !categoriesLoading && !categoriesError && themes.every(theme => categories.includes(theme))));
+  const ready = canPlan(start, mode);
 
-  const go = async () => {
-    if (!ready) return;
+  const go = async (chosenStart: Start, chosenMode: Mode | null, chosenOptions: PlannerOptions) => {
+    if (!canPlan(chosenStart, chosenMode)) return;
     cancel();
     const id = run.current;
     const controller = new AbortController();
     abort.current = controller;
     try {
       let origin: Position;
-      if (start === 'gps') {
+      if (chosenStart === 'gps') {
         setStatus('locating');
         origin = await getPosition();
         if (id !== run.current) return;
@@ -87,7 +96,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
         // Re-read before routing: removed or repositioned areas must not use stale coordinates.
         const current = await loadPublicStartingAreas(controller.signal);
         if (id !== run.current) return;
-        const selected = current.areas.find(area => area.id === start);
+        const selected = current.areas.find(area => area.id === chosenStart);
         if (!selected) throw new StartingAreaError('That starting area is no longer available. Refresh the starting points and choose another.');
         origin = { lat: selected.lat, lon: selected.lon };
       }
@@ -95,7 +104,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
       const catalogue = await loadPublicCatalogue(controller.signal);
       if (id !== run.current) return;
       setCatalogueNotice(catalogue.notice ?? '');
-      const result = await planAttractionWalk(origin, { theme: mode === 'theme' ? themes : 'All', radiusKm: radius, maxStops, accessPreference }, controller.signal, catalogue.attractions);
+      const result = await planAttractionWalk(origin, chosenOptions, controller.signal, catalogue.attractions);
       if (id !== run.current) return;
       setPlan(result);
       setStatus('ready');
@@ -111,42 +120,40 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
     }
   };
 
-  const options: PlannerOptions = {
-    theme: mode === 'theme' ? themes : 'All',
-    radiusKm: radius,
-    maxStops: maxStops,
-    accessPreference,
-  };
+  const retry = () => go(start, mode, options);
   const recoveryActions = walkPlanningError instanceof WalkPlanningError
     ? getRecoveryActions(walkPlanningError, options, { radii: SEARCH_RADII_KM })
     : [];
 
   const applyRecovery = (action: RecoveryAction) => {
-    cancel();
+    const nextOptions = { ...options };
+    let nextStart = start;
+    let nextMode = mode;
+    const radiusIndex = SEARCH_RADII_KM.findIndex(candidate => candidate === radius);
     switch (action.kind) {
       case 'radius-up':
-        setRadius((prev) => {
-          const i = SEARCH_RADII_KM.indexOf(prev);
-          return i < SEARCH_RADII_KM.length - 1 ? SEARCH_RADII_KM[i + 1] : prev;
-        });
+        nextOptions.radiusKm = SEARCH_RADII_KM[radiusIndex + 1] ?? radius;
+        setRadius(nextOptions.radiusKm);
         break;
       case 'radius-down':
-        setRadius((prev) => {
-          const i = SEARCH_RADII_KM.indexOf(prev);
-          return i > 0 ? SEARCH_RADII_KM[i - 1] : prev;
-        });
+        nextOptions.radiusKm = SEARCH_RADII_KM[radiusIndex - 1] ?? radius;
+        setRadius(nextOptions.radiusKm);
         break;
       case 'stops-down':
-        setMaxStops((prev) => (prev === 'as-many-as-fit' || prev <= 1 ? 1 : prev - 1));
+        nextOptions.maxStops = maxStops === 'as-many-as-fit' ? 1 : Math.max(1, maxStops - 1);
+        setMaxStops(nextOptions.maxStops);
         break;
       case 'switch-to-nearby':
-        setMode('nearby');
+        nextMode = 'nearby';
+        nextOptions.theme = 'All';
+        setMode(nextMode);
         break;
       case 'start-mylocation':
-        setStart('gps');
+        nextStart = 'gps';
+        setStart(nextStart);
         break;
     }
-    go();
+    void go(nextStart, nextMode, nextOptions);
   };
 
   useEffect(() => {
@@ -274,7 +281,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
             </dl>
           </div>
           <div className="planner-actions">
-            <button className="button-primary" disabled={!ready || busy} onClick={go} data-testid="button-plan-route">
+            <button className="button-primary" disabled={!ready || busy} onClick={retry} data-testid="button-plan-route">
               {start === 'gps' ? <LocateFixed size={16} /> : <Navigation size={16} />}
               {status === 'locating' ? 'Finding your position…' : status === 'planning' ? 'Planning your walk…' : start === 'gps' ? 'Use my location and plan' : 'Plan my walk'}
             </button>
@@ -293,7 +300,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
             {walkPlanningError instanceof WalkPlanningError && recoveryActions.length > 0 && (
               <PlannerRecoveryPanel
                 actions={recoveryActions}
-                onRetry={() => go()}
+                onRetry={retry}
                 onApply={applyRecovery}
               />
             )}

@@ -55,6 +55,17 @@ try {
   await db.exec(walkUpgrade);
   assert.deepEqual(await rows('select * from public.glasgow_curated_walks order by id'), originalWalks);
   checks++;
+  // Model the old validator rejecting access snapshots, and apply only the repair twice.
+  await db.exec(`create or replace function public.glasgow_valid_walk_stops(value jsonb)
+    returns boolean language sql immutable as $$ select not exists (
+      select 1 from jsonb_array_elements(value) s where s ? 'access'
+    ) $$`);
+  const walkAccessUpgrade = await readFile('public/curated-walk-access-upgrade.sql', 'utf8');
+  const beforeWalkAccessCategories = await rows('select * from public.glasgow_attraction_categories order by name');
+  await db.exec(walkAccessUpgrade);
+  await db.exec(walkAccessUpgrade);
+  assert.deepEqual(await rows('select * from public.glasgow_curated_walks order by id'), originalWalks); checks++;
+  assert.deepEqual(await rows('select * from public.glasgow_attraction_categories order by name'), beforeWalkAccessCategories); checks++;
   const areaUpgrade = await readFile('public/starting-areas-upgrade.sql', 'utf8');
   const beforeAreas = await rows('select * from public.glasgow_attractions order by id');
   // Simulate an existing installation with no starting-area extension.
@@ -135,10 +146,13 @@ try {
 
   await as('authenticated', admin);
   const snapshotStops = originalWalks[0].stops.slice(0, 2);
+  const access = { stepFree: 'yes', accessibleToilet: 'unknown', seating: 'no', notes: 'Step-free via the side entrance.' };
+  snapshotStops[0] = { ...snapshotStops[0], access };
   await db.query("insert into public.glasgow_curated_walks (id,title,subtitle,theme,stops) values ($1,$2,$3,$4,$5::jsonb)",
     ['test-walk', 'Test curated walk', 'An original description of this curated walk.', 'Art', JSON.stringify(snapshotStops)]);
   const draftWalk = (await rows("select * from public.glasgow_curated_walks where id='test-walk'"))[0];
   check(draftWalk.published === false && draftWalk.stops.length === 2, 'Admin can save an ordered draft walk');
+  assert.deepEqual(draftWalk.stops[0].access, access); checks++;
   await as('anon');
   check((await rows("select id from public.glasgow_curated_walks where id='test-walk'")).length === 0, 'Draft curated walks are hidden from anonymous visitors');
   await as('authenticated', ordinary);
@@ -146,6 +160,11 @@ try {
   await as('authenticated', admin);
   await denied("update public.glasgow_curated_walks set published=true where id='test-walk'", '23514');
   await denied("update public.glasgow_curated_walks set stops='{}'::jsonb where id='test-walk'", '23514');
+  for (const invalidAccess of [null, [], { ...access, stepFree: 'maybe' }, { ...access, seating: true }, { ...access, notes: 'x'.repeat(1501) }]) {
+    await assert.rejects(db.query("update public.glasgow_curated_walks set stops=$1::jsonb where id='test-walk'", [
+      JSON.stringify([{ ...snapshotStops[0], access: invalidAccess }, snapshotStops[1]]),
+    ]), error => error.code === '23514'); checks++;
+  }
   await denied("update public.glasgow_curated_walks set stops='[{\"name\":\"Stop\",\"story\":\"A sufficiently long story\",\"place\":\"\",\"lat\":91,\"lon\":0}]'::jsonb where id='test-walk'", '23514');
   await denied("update public.glasgow_curated_walks set stops='[{\"name\":\"Stop\",\"story\":\"A sufficiently long story\",\"place\":\"\",\"lat\":null,\"lon\":0}]'::jsonb where id='test-walk'", '23514');
   await denied("update public.glasgow_curated_walks set distance_km='NaN' where id='test-walk'", '23514');

@@ -163,6 +163,8 @@ Visitors read the saved names and coordinates on page load, focus, and every min
 
 For an existing Supabase installation, sign in and choose **Curated walks**. Download `curated-walks-upgrade.sql` from the setup message, run its complete contents in your Supabase project's SQL Editor, and refresh. Fresh installs already include it in `artifacts/glasgow-walks/public/setup.sql`. The upgrade imports the original eight walks once and preserves existing attractions, custom categories and admin authorisations. Re-running setup or the upgrade will not overwrite edits or resurrect deleted walks.
 
+If curated-walk storage is already installed, run `artifacts/glasgow-walks/public/curated-walk-access-upgrade.sql` in the Supabase SQL Editor to fix saving stops with accessibility details. This targeted upgrade only replaces the stop validator; it does not change or reseed saved data.
+
 1. In **Curated walks**, search by title/subtitle, filter by category or draft/published status, and refresh the list as needed.
 2. Choose **Add walk** or edit an existing walk. Enter a title, subtitle and category.
 3. Add published attractions as stops, move them with the up/down controls, remove unwanted stops, and edit their narratives.

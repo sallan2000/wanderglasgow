@@ -270,10 +270,13 @@ begin
   end if;
 end;
 $area_seed$;
--- Incremental extension: existing attractions and administrator access are unchanged.
+-- Stop snapshot validator for fresh or already configured curated-walk storage.
 create or replace function public.glasgow_valid_walk_stops(value jsonb)
 returns boolean language plpgsql immutable set search_path = '' as $$
-declare s jsonb;
+declare
+  s jsonb;
+  access_details jsonb;
+  access_field text;
 begin
   if jsonb_typeof(value) is distinct from 'array' or jsonb_array_length(value) > 30 then return false; end if;
   for s in select jsonb_array_elements(value) loop
@@ -288,13 +291,16 @@ begin
       or jsonb_typeof(s->'lon') is distinct from 'number' then return false; end if;
     if (s->>'lat')::double precision not between -90 and 90
       or (s->>'lon')::double precision not between -180 and 180 then return false; end if;
-    -- Validate optional access field if present
-    if s->'access' is not null and jsonb_typeof(s->'access') = 'object' then
-      if jsonb_typeof((s->'access')->>'step_free') is not null and (s->'access'->>'step_free') not in ('unknown', 'yes', 'no')
-        or jsonb_typeof((s->'access')->>'accessible_toilet') is not null and (s->'access'->>'accessible_toilet') not in ('unknown', 'yes', 'no')
-        or jsonb_typeof((s->'access')->>'seating') is not null and (s->'access'->>'seating') not in ('unknown', 'yes', 'no')
-        or ((s->'access')->>'notes') is not null and char_length((s->'access'->>'notes')) > 1500 then return false;
-      end if;
+    -- Older stops omit access; when present, validate the editor snapshot.
+    if s ? 'access' then
+      access_details := s->'access';
+      if jsonb_typeof(access_details) is distinct from 'object' then return false; end if;
+      foreach access_field in array array['stepFree', 'accessibleToilet', 'seating'] loop
+        if jsonb_typeof(access_details->access_field) is distinct from 'string'
+          or access_details->>access_field not in ('unknown', 'yes', 'no') then return false; end if;
+      end loop;
+      if jsonb_typeof(access_details->'notes') is distinct from 'string'
+        or char_length(btrim(access_details->>'notes')) > 1500 then return false; end if;
     end if;
   end loop;
   return true;
@@ -304,6 +310,7 @@ $$;
 revoke all on function public.glasgow_valid_walk_stops(jsonb) from public;
 grant execute on function public.glasgow_valid_walk_stops(jsonb) to anon, authenticated;
 
+-- Incremental extension: existing attractions and administrator access are unchanged.
 create table if not exists public.glasgow_curated_walks (
   id text primary key check (char_length(id) between 1 and 200),
   title text not null check (char_length(btrim(title)) between 3 and 200),

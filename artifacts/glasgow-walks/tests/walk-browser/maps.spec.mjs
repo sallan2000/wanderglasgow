@@ -175,7 +175,9 @@ test('admin can place and edit a pin while background tiles fail and recover', a
       return redraw(...args);
     };
   }, tiles);
-  options.failTileRequests = true;
+  // Moving the pin can start another tile batch while Playwright is clicking.
+  // Keep every batch failing until the Retry click actually invokes redraw.
+  options.shouldFailTileRequest = () => tiles.evaluate(layer => layer.redrawCalls === 0);
   await page.evaluate(layer => layer.fire('tileerror'), tiles);
   const notice = page.getByTestId('status-picker-map-tiles-error');
   await expect(notice).toBeVisible();
@@ -197,7 +199,6 @@ test('admin can place and edit a pin while background tiles fail and recover', a
   await expect(notice).toBeVisible();
   await expect.poll(() => page.evaluate(layer => layer.observedTileErrors, tiles)).toBeGreaterThan(1);
 
-  options.failTileRequests = false;
   await page.getByTestId('button-picker-map-tiles-retry').click();
   await expect.poll(() => page.evaluate(layer => layer.redrawCalls, tiles)).toBe(1);
   await expect(notice).toHaveCount(0);
@@ -449,6 +450,21 @@ test('attraction search distance explains its start-distance and separate walk-l
   await page.getByTestId('button-radius-10').click();
   await expect(page.getByTestId('text-radius-help'))
     .toHaveText('The 5 km+ option searches for attractions up to 10 km from your starting point along walking routes. The total walk has a separate limit of 15 km; allow extra time for a longer walk.');
+  await verify();
+});
+
+test('planner recovery widens the radius and uses it on the first retry', async ({ page }) => {
+  const verify = await isolateMaps(page);
+  await openMapFixture(page, 'planner');
+  await page.evaluate(() => { window.plannerFixture.minimumRadiusKm = 3; });
+  await page.getByTestId('button-mode-nearby').click();
+  await page.getByTestId('button-start-centre').click();
+  await page.getByTestId('button-plan-route').click();
+  await expect(page.getByTestId('status-planner-error')).toContainText('No attractions in range.');
+  await page.getByTestId('action-recovery-radius-up').click();
+  await expect(page.getByTestId('result-plan')).toBeVisible();
+  await expect(page.getByTestId('button-radius-3')).toHaveAttribute('aria-pressed', 'true');
+  expect(await page.evaluate(() => window.plannerFixture.planCalls.map(call => call.options.radiusKm))).toEqual([2, 3]);
   await verify();
 });
 
