@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './pglite-storage-fixture.mjs';
 
 const temp = await mkdtemp(join(tmpdir(), 'glasgow-access-'));
 const db = new PGlite();
@@ -139,6 +140,7 @@ try {
   await db.exec(upgrade);
   equal(await query('select * from public.glasgow_attractions order by id'), preserved, 'Rerun preserves edits');
   await bootstrap(fresh);
+  await installStorageFixture(fresh);
   const setup = await readFile('public/setup.sql', 'utf8');
   await fresh.exec(setup);
   equal((await fresh.query("select count(*)::int as count from public.glasgow_attractions where step_free_access='unknown' and access_notes=''")).rows[0].count, 27);

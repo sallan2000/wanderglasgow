@@ -2,8 +2,17 @@ import type { AccessDetails } from './access-details';
 import { tours, type Theme } from './tours';
 
 export type Position = { lat: number; lon: number };
+export type AttractionImage = { key: string; alt: string; credit: string };
+export const IMAGE_KEY_PATTERN = /^attractions\/[0-9a-f]{64}\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$/;
+export function validateImageMetadata(image: AttractionImage): AttractionImage {
+  if (typeof image.key !== 'string' || !IMAGE_KEY_PATTERN.test(image.key)) throw new Error('Invalid attraction photo key.');
+  if (typeof image.alt !== 'string' || !image.alt.trim() || image.alt.trim().length > 250) throw new Error('Enter photo alternative text between 1 and 250 characters.');
+  if (typeof image.credit !== 'string' || image.credit.trim().length > 500) throw new Error('Keep photo credit under 500 characters.');
+  return { key: image.key, alt: image.alt.trim(), credit: image.credit.trim() };
+}
 export type Attraction = Position & {
   access?: AccessDetails;
+  image?: AttractionImage;
   id: string;
   name: string;
   description: string;

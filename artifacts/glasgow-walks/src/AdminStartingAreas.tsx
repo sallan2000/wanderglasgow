@@ -41,10 +41,13 @@ export default function AdminStartingAreas({ onClose, onDirty, onNavigationState
   onNavigationStateRef.current = onNavigationState;
 
   const dirty = editing !== null && JSON.stringify(form) !== JSON.stringify(base);
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
   const locked = busy || delBusy;
   useEffect(() => {
-    onDirtyRef.current(dirty || locked);
-    onNavigationStateRef.current(dirty, locked);
+    const currentLock = lock.current || delLock.current;
+    onDirtyRef.current(dirty || currentLock);
+    onNavigationStateRef.current(dirty, currentLock);
   }, [dirty, locked]);
   useEffect(() => () => {
     onDirtyRef.current(false);
@@ -112,7 +115,7 @@ export default function AdminStartingAreas({ onClose, onDirty, onNavigationState
     if (lock.current || delLock.current || !editing) return;
     setTried(true); setSaveError('');
     if (Object.keys(problems).length || lat === null || lon === null) { setSaveError('Fix the highlighted fields, then save again.'); return; }
-    lock.current = true; setBusy(true);
+    lock.current = true; onNavigationStateRef.current(dirtyRef.current, true); setBusy(true);
     const existing = editing === 'new' ? undefined : editing;
     try {
       const saved = await saveStartingArea({ name: form.name.trim(), lat, lon }, existing);
@@ -123,12 +126,12 @@ export default function AdminStartingAreas({ onClose, onDirty, onNavigationState
       setNote(`${saved.name} was ${existing ? 'updated' : 'added'}. Visitors can start walks from it.`);
     } catch (err) {
       if (alive.current) setSaveError(err instanceof StartingAreaError ? err.message : 'The starting area could not be saved. Your entries are kept; try again.');
-    } finally { lock.current = false; if (alive.current) setBusy(false); }
+    } finally { lock.current = false; if (alive.current) { onNavigationStateRef.current(dirtyRef.current, delLock.current); setBusy(false); } }
   };
 
   const confirmDelete = async () => {
     if (!del || delLock.current || lock.current) return;
-    delLock.current = true; setDelBusy(true); setDelError('');
+    delLock.current = true; onNavigationStateRef.current(dirtyRef.current, true); setDelBusy(true); setDelError('');
     const target = del;
     try {
       await deleteStartingArea(target);
@@ -140,7 +143,7 @@ export default function AdminStartingAreas({ onClose, onDirty, onNavigationState
       setDel(null);
     } catch (err) {
       if (alive.current) setDelError(err instanceof StartingAreaError ? err.message : 'The starting area could not be deleted. Try again.');
-    } finally { delLock.current = false; if (alive.current) setDelBusy(false); }
+    } finally { delLock.current = false; if (alive.current) { onNavigationStateRef.current(dirtyRef.current, lock.current); setDelBusy(false); } }
   };
 
   const formDisabled = locked;

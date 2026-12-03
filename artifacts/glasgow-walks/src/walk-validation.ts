@@ -28,6 +28,15 @@ export function validateWalk(input: WalkInput): WalkInput {
       lat: stop.lat, lon: stop.lon,
     };
     if (stop.access !== undefined) result.access = validateAccessDetails(stop.access);
+    if (stop.attractionId !== undefined) {
+      if (typeof stop.attractionId !== 'string' || Array.from(stop.attractionId).length < 1 || Array.from(stop.attractionId).length > 200)
+        throw new Error(`Stop ${i + 1} attraction ID must be between 1 and 200 characters.`);
+      if (Array.from(stop.attractionId).some(char => {
+        const code = char.codePointAt(0)!;
+        return code === 0 || (code >= 0xd800 && code <= 0xdfff);
+      })) throw new Error(`Stop ${i + 1} attraction ID contains invalid Unicode.`);
+      result.attractionId = stop.attractionId;
+    }
     return result;
   });
   if (!Number.isFinite(input.distanceKm) || input.distanceKm < 0 || input.distanceKm > 100 ||

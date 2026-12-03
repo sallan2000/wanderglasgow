@@ -53,7 +53,7 @@ If the owner has enabled sending, choose **Email this walk** in a curated detail
 
 - A generated-walk email includes its precise start, ordered stops and measured totals.
 - A curated-walk email includes the latest published editorial itinerary, not your optional GPS connector.
-- Emails contain readable stop information and OpenStreetMap point links, not a stored GPS track or turn-by-turn directions.
+- Emails contain readable stop information and OpenStreetMap point links, not images, a stored GPS track or turn-by-turn directions.
 - The success message means the provider accepted the request, not that delivery to the inbox is guaranteed.
 - If sending is unavailable, the walk remains readable. See [Emailing walks](#emailing-walks) for setup and privacy details.
 
@@ -100,6 +100,8 @@ The build copies `artifacts/glasgow-walks/public/_headers` for compatible hosts 
 
 The public key cannot create tables or grant admin access, so steps 2–4 must be completed by the project owner. No privileged key is needed in the website.
 
+Fresh `setup.sql` also configures the public attraction photo bucket. For an existing installation, first ensure the original attraction schema is installed, regenerate the SQL with `setup:export`, then run `artifacts/glasgow-walks/public/attraction-images-upgrade.sql` in the owner's SQL Editor before releasing the photo-enabled frontend. If curated walks are not yet installed, install `curated-walks-upgrade.sql` as well; the current generated scripts include the updated stop validator. Refresh open admin editors after upgrading. The upgrade is re-runnable and preserves existing attractions. It creates a public bucket if absent, but refuses to change an existing bucket with incompatible visibility, name, size limit or MIME types; the owner must review and resolve such conflicts before retrying. Review existing Storage policies before running it. Do not run migrations against a project without the owner's authorisation.
+
 ## Administrator guide
 
 ### Sign in, recover access and sign out
@@ -126,6 +128,18 @@ An attraction has a name, description, optional location/address label, precise 
 5. To remove an attraction, choose its delete action and confirm. Deletion does not rewrite stop snapshots in already-authored curated walks.
 
 Names are case-insensitively unique (2–200 characters). Descriptions require 10–5,000 characters; location labels allow up to 300. Latitude/longitude and category membership are validated in the client and database.
+
+### Attraction photos
+
+The browser's image processing is a convenience, not a server-side sanitization boundary: an authorised client can bypass it, and the Storage MIME/size rules do not decode images or remove metadata. Only trusted administrators should have upload permission; if sanitized content is required, enforce decoding, resource limits and metadata removal in a trusted server-side pipeline before publication. The browser checks decoded dimensions only after decoding, so compressed images with extreme dimensions can still exhaust memory during decoding; do not process untrusted files on a sensitive device.
+
+Save a new attraction first, then reopen it to add one photo. Choose a JPEG, PNG or WebP no larger than 5 MiB; the browser decodes and re-encodes it, resizing the longest side to at most 1,600 pixels. Enter required descriptive alternative text (up to 250 characters) and an optional photo credit (up to 500), then **Save photo**. Photo changes save separately from the other attraction fields. Replace or remove a photo in the same editor. If a save reports an uncertain result, refresh the attraction list before retrying.
+
+Only upload material you have permission to use and provide any attribution required by its licence. **The `attraction-images` bucket is public:** anyone with an object URL can access the file, including photos attached to draft attractions or no longer referenced by an attraction. Do not upload private, sensitive or secret material. Unpublishing an attraction or removing a photo does not make its old object private; caches may retain previously served files even after deletion. Storage and bandwidth use are subject to the owner's Supabase quotas and possible charges.
+
+The upgrade configures the bucket's 5 MiB and MIME restrictions and restricts writes to authorised administrators; public reads are provided by Supabase Storage. Review other Storage policies and test the actual project rather than relying on local fixtures. Replacing, removing or failing to save a photo does not automatically delete old or orphaned objects. An owner should periodically review bucket objects against *all* current attraction references, including drafts, verify that no upload or save is in progress and that each candidate is genuinely unreferenced, then manually remove only verified orphans via Supabase Storage. Do not delete database Storage rows directly; removal may be irreversible and caches can persist.
+
+Before release, the owner must test against a real, appropriately isolated Supabase project: confirm authorised admin upload/replace/removal and public reads, denial of writes by anonymous and non-admin users, bucket MIME/size limits, draft-file public exposure and the effect of existing policies. Local PGlite and mocked/browser checks do not exercise the real Storage API, settings or network. No deployment or live migration is implied by these instructions.
 
 ### Attraction access details
 
@@ -176,6 +190,8 @@ The first stop is the listed start; there is no forced return leg. Changing stop
 
 Walks can be searched, edited, unpublished by saving as a draft, or deleted with confirmation. Concurrent updates/deletes use server-owned timestamps to prevent stale edits. Deleting a walk does not delete attractions. Stops are editorial snapshots: later changes to source attractions do not silently change an existing walk. Review affected walks explicitly when their source places change.
 
+Newly added attraction stops carry a catalogue ID for their photo. Existing stops are not automatically linked: edit the walk, explicitly choose the matching attraction for each stop, and save the walk. The visitor resolves linked photos against the current published attraction catalogue; unlinked stops and links to deleted or unpublished attractions show no photo. The other stop details remain editorial snapshots, not live replacements.
+
 The visitor site reads only published walks, including added walks and edits to originals. It refreshes on focus and every minute while visible; reload also fetches the current catalogue. Only an explicitly unconfigured/not-installed shared table shows the original-walk fallback, with a notice. A genuine service failure is reported, and an intentionally empty catalogue stays empty.
 
 ## Shared data and permissions
@@ -186,7 +202,7 @@ Public visitors and ordinary signed-in users can read only published attractions
 
 Supabase manages authentication, session refresh and password recovery. The website never stores admin passwords. An administrator's session token is stored by the SDK in browser storage; use a trusted device and sign out when finished. User-authored names/descriptions are rendered as text, including map tooltips.
 
-Fresh `artifacts/glasgow-walks/public/setup.sql` includes the catalogue, categories, starting areas and curated-walk extensions. For an older installation, run only the relevant supplied upgrades: `categories-upgrade.sql`, `starting-areas-upgrade.sql` and/or `curated-walks-upgrade.sql`. They are exported to `artifacts/glasgow-walks/public/`, re-runnable and designed to preserve edits, deletions and authorisations. The separate email upgrade is optional and is not enabled by fresh catalogue setup.
+Fresh `artifacts/glasgow-walks/public/setup.sql` includes the catalogue, attraction photos, categories, starting areas and curated-walk extensions. For an older installation, run the relevant supplied upgrades, including `attraction-images-upgrade.sql` for photos, `categories-upgrade.sql`, `starting-areas-upgrade.sql` and/or `curated-walks-upgrade.sql`. They are exported to `artifacts/glasgow-walks/public/`, re-runnable and designed to preserve edits, deletions and authorisations. The separate email upgrade is optional and is not enabled by fresh catalogue setup.
 
 ## Emailing walks
 
@@ -213,6 +229,11 @@ From the repository root, run `pnpm --filter @workspace/glasgow-walks run <scrip
 | `test:planner` | Exact optimisation versus exhaustive examples, candidate selection, categories, budgets, cancellation, distance consistency and errors. |
 | `test:access` | Access validation, legacy Unknown defaults, storage contracts, filtering and real isolated PostgreSQL upgrade/fresh-setup permissions. |
 | `test:access:browser` | Actual editor saving/reopening/reloading, schema-upgrade guidance, visitor access display/filter and keyboard/mobile controls with intercepted services. |
+| `test:attraction-images:schema` | Generated setup/upgrade and Storage policy checks in isolated PGlite fixtures, not the real Storage API. |
+| `test:attraction-images:client` | Mocked image metadata, key and attraction-save contracts. |
+| `test:attraction-images:browser` | Chromium image decode, resizing, re-encoding and invalid-file checks. |
+| `test:attraction-image-editor:browser` | Photo editor upload errors, conflict and uncertain-save recovery, stale refreshes and removal using intercepted services. |
+| `test:visitor-photo:browser` | Published catalogue photo links and planned-stop photo display and failure behaviour. |
 | `test:itinerary` | Snapshot copying, escaping, validation, curated/calculated distinctions, access unknowns, self-contained documents and long stories without network calls. |
 | `test:itinerary:browser` | Current curated and planned walk actions, directions, escaped stops, map failure, mobile layout and absence of retired print/download controls. Export generation is covered by `test:itinerary`, not browser download tests. |
 | `test:pagination` | Exact-count pagination with low server caps, empty and partial pages, cancellation and errors. |
@@ -229,6 +250,10 @@ From the repository root, run `pnpm --filter @workspace/glasgow-walks run <scrip
 | `test:email:browser` | Visitor email forms and planning integration, including consent, errors, retries and keyboard/mobile states. |
 
 Browser suites start their own fixture servers and use Chromium; the app's workflow does not need to be running. On Replit the configurations can use `/repl/tools/bin/chromium`. Elsewhere, from this artifact run `pnpm exec playwright install chromium`, or set `WALK_TEST_CHROMIUM` to an existing executable. Failures retain screenshots/traces under `artifacts/glasgow-walks/test-results/`.
+
+The standalone `test:attraction-images:browser` script instead launches Playwright's installed Chromium directly; install it with `pnpm exec playwright install chromium` from the artifact directory. It does not use `WALK_TEST_CHROMIUM` or the browser-suite trace settings.
+
+The photo editor suite also uses Playwright's installed Chromium, not `WALK_TEST_CHROMIUM`. Set `TMPDIR` to a writable temporary directory before running it: its output directory is `$TMPDIR/attraction-image-ui-results` rather than `test-results/`.
 
 The normal suites use local fixtures and/or isolated PGlite databases: they do not mutate the owner's Supabase project or send real email. They are not proof that live owner settings are correct. `pnpm run test:planner -- --live`, from the artifact directory, additionally calls the public foot-routing service using a fixed Glasgow example.
 

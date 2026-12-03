@@ -8,9 +8,9 @@ import { DEFAULT_CATEGORIES } from './tours';
 import { attractionCategories } from './attractions';
 
 type Editing = { item?: ManagedAttraction; key: number } | null;
-type Props = { onSignOut: () => void; onStartingAreaState: (dirty: boolean, locked: boolean) => void };
+type Props = { onSignOut: () => void; onStartingAreaState: (dirty: boolean, locked: boolean) => void; userId?: string; onAttractionState?: (dirty: boolean, locked: boolean) => void };
 
-export default function AdminManager({ onSignOut, onStartingAreaState }: Props) {
+export default function AdminManager({ onSignOut, onStartingAreaState, userId, onAttractionState }: Props) {
   void onSignOut;
   const [items, setItems] = useState<ManagedAttraction[]>([]);
   const [loading, setLoading] = useState(true);
@@ -20,10 +20,14 @@ export default function AdminManager({ onSignOut, onStartingAreaState }: Props) 
   const [status, setStatus] = useState('All');
   const [access, setAccess] = useState('All');
   const [editing, setEditing] = useState<Editing>(null);
-  const [dirty, setDirty] = useState(false);
+
+  const [editorBusy, setEditorBusy] = useState(false);
   const [pending, setPending] = useState<(() => void) | null>(null);
   const [del, setDel] = useState<ManagedAttraction | null>(null);
   const [delBusy, setDelBusy] = useState(false);
+  const dirtyRef = useRef(false);
+  const editorBusyRef = useRef(false);
+  const delBusyRef = useRef(false);
   const [delErr, setDelErr] = useState('');
   const [note, setNote] = useState('');
   const [fresh, setFresh] = useState('');
@@ -33,7 +37,13 @@ export default function AdminManager({ onSignOut, onStartingAreaState }: Props) 
   const [categoryError, setCategoryError] = useState('');
   const [categoryNeedsSetup, setCategoryNeedsSetup] = useState(false);
   const [startOpen, setStartOpen] = useState(false);
-  const [startDirty, setStartDirty] = useState(false);
+  const startDirtyRef = useRef(false);
+  const startBusyRef = useRef(false);
+  const onStartDirty = useCallback((value: boolean) => { startDirtyRef.current = value; }, []);
+  const onStartNavigationState = useCallback((isDirty: boolean, locked: boolean) => {
+    startDirtyRef.current = isDirty; startBusyRef.current = locked;
+    onStartingAreaState(isDirty, locked);
+  }, [onStartingAreaState]);
   const categorySeq = useRef(0);
   const alive = useRef(true);
   const seq = useRef(0);
@@ -41,6 +51,10 @@ export default function AdminManager({ onSignOut, onStartingAreaState }: Props) 
   const currentEditing = useRef(editing);
   currentEditing.current = editing;
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  useEffect(() => () => onAttractionState?.(false, false), [onAttractionState]);
+  const publishEditorState = useCallback(() => onAttractionState?.(dirtyRef.current, editorBusyRef.current || delBusyRef.current), [onAttractionState]);
+  const onEditorBusy = useCallback((value: boolean) => { editorBusyRef.current = value; setEditorBusy(value); publishEditorState(); }, [publishEditorState]);
+  const onDirty = useCallback((value: boolean) => { dirtyRef.current = value; publishEditorState(); }, [publishEditorState]);
 
   const load = useCallback(async () => {
     const n = ++seq.current;
@@ -99,21 +113,31 @@ export default function AdminManager({ onSignOut, onStartingAreaState }: Props) 
   const categoryOptions = useMemo(() => sortCategoryNames([...categories, ...items.flatMap(attractionCategories)]), [categories, items]);
 
   useEffect(() => {
-    if (!dirty && !startDirty) return;
-    const h = (e: BeforeUnloadEvent) => { e.preventDefault(); e.returnValue = ''; };
+    const h = (e: BeforeUnloadEvent) => {
+      if (dirtyRef.current || editorBusyRef.current || delBusyRef.current || startDirtyRef.current || startBusyRef.current) {
+        e.preventDefault(); e.returnValue = '';
+      }
+    };
     window.addEventListener('beforeunload', h);
     return () => window.removeEventListener('beforeunload', h);
-  }, [dirty, startDirty]);
+  }, []);
   useEffect(() => {
     if (!editing) return;
     document.body.style.overflow = 'hidden';
     return () => { document.body.style.overflow = ''; };
   }, [editing]);
 
-  const guard = (action: () => void) => { if (dirty) setPending(() => action); else action(); };
-  const open = (item?: ManagedAttraction) => guard(() => { setDirty(false); setEditing({ item, key: ++keyN.current }); });
-  const close = () => guard(() => { setDirty(false); setEditing(null); });
-  const onDirty = useCallback((d: boolean) => setDirty(d), []);
+  const guard = (action: () => void) => { if (editorBusyRef.current || delBusyRef.current) return; if (dirtyRef.current) setPending(() => action); else action(); };
+  const open = (item?: ManagedAttraction) => guard(() => { onDirty(false); setEditing({ item, key: ++keyN.current }); });
+  const close = () => guard(() => { onDirty(false); setEditing(null); });
+
+  const itemChanged = (updated: ManagedAttraction, editorKey: number) => {
+    if (!alive.current) return;
+    // Ignore list reads started before this exact record was saved/refreshed.
+    seq.current++; setLoading(false);
+    setItems(list => [...list.filter(i => i.id !== updated.id), updated].sort((a, b) => a.name.localeCompare(b.name)));
+    setEditing(current => current?.key === editorKey ? { ...current, item: updated } : current);
+  };
 
   const onSaved = (saved: ManagedAttraction, wasNew: boolean) => {
     if (!alive.current) return;
@@ -122,7 +146,7 @@ export default function AdminManager({ onSignOut, onStartingAreaState }: Props) 
     setItems((list) => [...list.filter(i => i.id !== saved.id), saved].sort((a, b) => a.name.localeCompare(b.name)));
     // A late save can update the list, but must never dismiss a different editor.
     if (editing?.key === currentEditing.current?.key) {
-      setDirty(false); setEditing(null);
+      onDirty(false); setEditing(null);
       setQ(''); setTheme('All'); setStatus('All'); setAccess('All');
     }
     setFresh(saved.id);
@@ -131,18 +155,18 @@ export default function AdminManager({ onSignOut, onStartingAreaState }: Props) 
   };
 
   const confirmDelete = async () => {
-    if (!del) return;
-    setDelBusy(true); setDelErr('');
+    if (!del || delBusyRef.current || editorBusyRef.current) return;
+    delBusyRef.current = true; publishEditorState(); setDelBusy(true); setDelErr('');
     try {
       await deleteAttraction(del);
       if (!alive.current) return;
       setItems((l) => l.filter((i) => i.id !== del.id));
       setNote(`${del.name} was deleted.`);
-      if (editing?.item?.id === del.id) { setDirty(false); setEditing(null); }
+      if (editing?.item?.id === del.id) { onDirty(false); setEditing(null); }
       setDel(null);
     } catch (e) {
       if (alive.current) setDelErr(e instanceof CatalogueError ? e.message : 'The attraction could not be deleted.');
-    } finally { if (alive.current) setDelBusy(false); }
+    } finally { delBusyRef.current = false; if (alive.current) { publishEditorState(); setDelBusy(false); } }
   };
 
   const shown = useMemo(() => {
@@ -168,7 +192,7 @@ export default function AdminManager({ onSignOut, onStartingAreaState }: Props) 
       {categoriesOpen && <AdminCategories categories={categories} loading={categoriesLoading} error={categoryError}
         needsSetup={categoryNeedsSetup} onAdded={categoryAdded} onRemoved={categoryRemoved}
         onRefresh={() => void loadCategories()} onClose={() => setCategoriesOpen(false)} />}
-      {startOpen && <AdminStartingAreas onClose={() => setStartOpen(false)} onDirty={setStartDirty} onNavigationState={onStartingAreaState} />}
+      {startOpen && <AdminStartingAreas onClose={() => setStartOpen(false)} onDirty={onStartDirty} onNavigationState={onStartNavigationState} />}
       <div className="adm-tools adm-attraction-filters">
         <input className="adm-in" type="search" placeholder="Search by name or address" aria-label="Search attractions" value={q} onChange={(e) => setQ(e.target.value)} data-testid="input-search" />
         <div>
@@ -222,7 +246,7 @@ export default function AdminManager({ onSignOut, onStartingAreaState }: Props) 
       {editing && (
         <div className="adm-ov" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }} data-testid="overlay-editor">
           <section className="adm-drawer" role="dialog" aria-modal="true" aria-label="Attraction editor">
-            <AdminEditor key={editing.key} item={editing.item} categories={categoryOptions} onSaved={onSaved} onRequestClose={close} onDirty={onDirty} />
+            <AdminEditor key={editing.key} item={editing.item} userId={userId} categories={categoryOptions} onSaved={onSaved} onRequestClose={close} onDirty={onDirty} onBusy={onEditorBusy} onItemChanged={updated => itemChanged(updated, editing.key)} />
           </section>
         </div>
       )}
@@ -231,7 +255,7 @@ export default function AdminManager({ onSignOut, onStartingAreaState }: Props) 
           <div className="adm-dlg"><h2 id="dd-t">Discard unsaved changes?</h2><p>Your edits to this attraction have not been saved and will be lost.</p>
             <div className="adm-dlg-acts">
               <button className="adm-btn" onClick={() => setPending(null)} data-testid="button-keep-editing">Keep editing</button>
-              <button className="adm-btn warn" onClick={() => { const a = pending; setPending(null); setDirty(false); a(); }} data-testid="button-confirm-discard">Discard changes</button></div></div>
+              <button className="adm-btn warn" disabled={editorBusy || delBusy} onClick={() => { if (editorBusyRef.current || delBusyRef.current) return; const a = pending; setPending(null); onDirty(false); a(); }} data-testid="button-confirm-discard">Discard changes</button></div></div>
         </div>
       )}
       {del && (

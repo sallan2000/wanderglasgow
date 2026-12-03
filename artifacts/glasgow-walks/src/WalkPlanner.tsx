@@ -16,6 +16,7 @@ import { plannedEmailWalk } from './walk-email';
 import ItineraryActions from './ItineraryActions';
 import { plannedItinerary } from './itinerary-snapshot';
 import { getRecoveryActions, type RecoveryAction } from './planner-recovery';
+import AttractionImage, { useCatalogueImages } from './AttractionImage';
 
 type Mode = 'theme' | 'nearby';
 type Start = string;
@@ -44,6 +45,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
   const [walkPlanningError, setWalkPlanningError] = useState<WalkPlanningError | null>(null);
   const [catalogueNotice, setCatalogueNotice] = useState('');
   const [plan, setPlan] = useState<PlannedWalk | null>(null);
+  const refreshedImages = useCatalogueImages(plan);
   const [mapStatus, setMapStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [mapFailure, setMapFailure] = useState<'library' | 'construction'>('library');
   const [mapAttempt, setMapAttempt] = useState(0);
@@ -337,7 +339,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
             {plan.stops.map((s, i) => (
               <article className="plan-stop" key={s.id} data-testid={`stop-plan-${s.id}`}>
                 <div className="stop-num">{String(i + 1).padStart(2, '0')}</div>
-                <div><h4>{s.name}</h4><small>{s.theme} · {s.place}</small><p>{s.description}</p><AccessDetailsView access={s.access} testId={`access-plan-${s.id}`} /></div>
+                <div><h4>{s.name}</h4><small>{s.theme} · {s.place}</small><p>{s.description}</p><AttractionImage image={refreshedImages?.get(s.id)} retryToken={refreshedImages} /><AccessDetailsView access={s.access} testId={`access-plan-${s.id}`} /></div>
               </article>
             ))}
             {plan.excludedCount > 0 && (

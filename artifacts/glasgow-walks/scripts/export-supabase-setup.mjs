@@ -22,8 +22,13 @@ try {
   const schema = await readFile(resolve('supabase/schema.sql'), 'utf8');
   const categories = await readFile(resolve('supabase/categories.sql'), 'utf8');
   const accessDetails = await readFile(resolve('supabase/access-details.sql'), 'utf8');
+  const attractionImages = await readFile(resolve('supabase/attraction-images.sql'), 'utf8');
   const walkAccess = await readFile(resolve('supabase/curated-walk-access.sql'), 'utf8');
-  const walkSchema = walkAccess + '\n' + await readFile(resolve('supabase/curated-walks.sql'), 'utf8');
+  if (!/^begin;$/m.test(schema)) throw new Error('Expected a transaction start in supabase/schema.sql');
+  // Acquire the legacy walk lock first, before any other schema or Storage work.
+  const setupSchema = schema.replace(/^begin;$/m, () => 'begin;\n' + walkAccess);
+  const walks = await readFile(resolve('supabase/curated-walks.sql'), 'utf8');
+  const walkSchema = walkAccess + '\n' + walks;
   const startingAreas = await readFile(resolve('supabase/starting-areas.sql'), 'utf8');
   const walkValues = tours.map(t => `(${[t.id, t.title, t.subtitle, t.theme].map(quote).join(', ')}, ${quote(JSON.stringify(t.stops))}::jsonb, ${t.distanceKm}, ${t.minutes}, true)`).join(',\n');
   const walkSeed = `
@@ -51,12 +56,12 @@ ${values}
   end if;
 end;
 $seed$;
-commit;
-notify pgrst, 'reload schema';
 `;
   await mkdir(resolve('public'), { recursive: true });
-  await writeFile(resolve('public/setup.sql'), schema + '\n' + accessDetails + '\n' + categories + '\n' + startingAreas + '\n' + walkSchema + walkSeed + seed);
+  // Storage policy DDL locks are held until COMMIT; take them only at the end.
+  await writeFile(resolve('public/setup.sql'), setupSchema + '\n' + accessDetails + '\n' + categories + '\n' + startingAreas + '\n' + walks + walkSeed + seed + '\n' + attractionImages + "\ncommit;\nnotify pgrst, 'reload schema';\n");
   await writeFile(resolve('public/access-details-upgrade.sql'), 'begin;\n' + accessDetails + "\ncommit;\nnotify pgrst, 'reload schema';\n");
+  await writeFile(resolve('public/attraction-images-upgrade.sql'), 'begin;\n' + walkAccess + '\n' + attractionImages + "\ncommit;\nnotify pgrst, 'reload schema';\n");
   await writeFile(resolve('public/starting-areas-upgrade.sql'), 'begin;\n' + startingAreas + "\ncommit;\nnotify pgrst, 'reload schema';\n");
   await writeFile(resolve('public/grant-admin.sql'), await readFile(resolve('supabase/grant-admin.sql'), 'utf8'));
   await writeFile(resolve('public/email-delivery-upgrade.sql'), await readFile(resolve('supabase/email-delivery.sql'), 'utf8'));
