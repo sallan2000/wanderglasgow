@@ -12,7 +12,7 @@ Optional direct walk emailing uses a function in that same owner-managed Supabas
 | Authorised administrator | Sign in at `/admin`, manage attractions, add categories, manage starting areas, and create, edit, publish, unpublish or delete curated walks. |
 | Supabase project owner | Install/upgrade database storage, create accounts, grant/revoke admin access, configure authentication and optional email delivery, and audit live permissions. |
 
-There is no visitor registration, personal walk library, automatic itinerary saving, turn-by-turn navigation or public administrator signup screen.
+There is no visitor registration, personal walk library, automatic itinerary saving, built-in turn-by-turn navigation or public administrator signup screen. Visitors can optionally open walking directions in Google Maps.
 
 ## Visitor guide
 
@@ -34,7 +34,7 @@ The curated stop order is editorial: requesting a route does not optimise or reo
 1. Open **Plan my walk**.
 2. Choose **Pick categories** and select one or more categories, or **Explore nearby** to consider all categories.
 3. Choose an administrator-maintained starting point or **My location**. The latter requests browser permission only when you press the plan button.
-4. Select a radius and a target of **1–6 stops**, then calculate the walk.
+4. Select a radius and a target of **1–5 stops**, or **6+** for as many matching stops as fit within the walking limit, then calculate the walk.
 5. Read the ordered stops, measured distance/time, route map and the list of additional nearby sights not included within the selected limits.
 6. Change your settings and plan again, or use the offered retry after an error. Changing settings cancels/invalidates the previous plan; it is not saved as a personal itinerary.
 
@@ -59,7 +59,7 @@ If the owner has enabled sending, choose **Email this walk** in a curated detail
 
 ## Development and independent hosting
 
-Use Node.js 22 or newer and pnpm. Run these commands from the **repository root**; this is a pnpm workspace, not an npm-managed repository:
+Use Node.js 22.12 or newer and pnpm. Run these commands from the **repository root**; this is a pnpm workspace, not an npm-managed repository:
 
 ```sh
 pnpm install
@@ -135,7 +135,7 @@ For an existing Supabase installation, run `artifacts/glasgow-walks/public/acces
 
 In either planner mode, **Only stops with a recorded step-free entrance** excludes both No and Unknown entrances before routing. Generated stop cards show the recorded details and note. Clear the filter if nothing matches. The preference is held only in memory and is not stored.
 
-The filter describes attraction entrances only: paths between sights are **not assessed**, and it does not promise an accessible walking route. Curated stop snapshots and emailed itineraries do not yet include these structured access details.
+The filter describes attraction entrances only: paths between sights are **not assessed**, and it does not promise an accessible walking route. Curated stop snapshots can contain access details copied when the stop was added; older snapshots may not. Emailed itineraries do not include these structured access details.
 
 ### Add custom categories
 
@@ -196,7 +196,7 @@ Email delivery is disabled until the owner completes [the email setup guide](art
 
 Emails contain readable stop itineraries and OpenStreetMap point links, not stored/shareable GPS tracks or turn-by-turn directions. Planner email includes the precise origin only after confirmation; curated email uses the latest published editorial stops from the listed start, never the visitor's GPS connector route. Stop prose is loaded from published database records, not accepted from the browser.
 
-The app does not store addresses or routes or log request contents. The private database keeps keyed, non-plaintext abuse counters (three attempts per recipient and 100 globally per hour); counters older than two hours are removed on the next send attempt. Resend necessarily receives the address and email body and may retain them under its own policy. Cloudflare processes security checks. See the setup guide for retention, duplicate-retry limits, and provider troubleshooting.
+The app does not store addresses or routes or log request contents. The private database keeps keyed, non-plaintext recipient abuse counters (three attempts per recipient and 100 globally per hour), as well as a separate global lookup-attempt counter. Recipient counters older than two hours are removed when a request reaches the send-quota check; earlier rejected requests do not trigger that cleanup. Global counters are reset rather than deleted when their hourly windows expire and they are next used. Resend necessarily receives the address and email body and may retain them under its own policy. Cloudflare processes security checks. See the setup guide for retention, duplicate-retry limits, and provider troubleshooting.
 
 
 
@@ -216,6 +216,7 @@ From the repository root, run `pnpm --filter @workspace/glasgow-walks run <scrip
 | `test:itinerary` | Snapshot copying, escaping, validation, curated/calculated distinctions, access unknowns, self-contained documents and long stories without network calls. |
 | `test:itinerary:browser` | Current curated and planned walk actions, directions, escaped stops, map failure, mobile layout and absence of retired print/download controls. Export generation is covered by `test:itinerary`, not browser download tests. |
 | `test:pagination` | Exact-count pagination with low server caps, empty and partial pages, cancellation and errors. |
+| `test:server-security` | Development and preview server binding, Host-header restrictions and configuration overrides. |
 | `test:admin` | Real isolated PostgreSQL permissions, drafts, validation, conflicts, safe upgrades/seeds, revocation and the read-only audit script. |
 | `test:category:browser` | Category counts, explicit confirmation, replacement selection, focus restoration, stale-count refusal and upgrade guidance through the rendered admin screen. |
 | `test:walks` | Curated-walk validation and storage/measurement request contracts. |
@@ -235,7 +236,7 @@ The normal suites use local fixtures and/or isolated PGlite databases: they do n
 
 The app loads Leaflet from unpkg, map tiles from OpenStreetMap, and walking routes from the independent FOSSGIS/OpenStreetMap foot-routing service. Fonts come from Google Fonts. These require an internet connection and are not Replit services.
 
-Location is requested only after a user action. Visitors can choose a theme or a mixed nearby-attraction walk. A GPS-started plan sends the current location and candidate attraction coordinates to the routing provider to calculate actual pedestrian-network distances. A manually chosen Glasgow starting point does not share GPS coordinates. The site does not persist locations; a visitor's explicitly downloaded calculated itinerary contains its chosen starting point and route in that local file, as explained above.
+Location is requested only after a user action. Visitors can choose a theme or a mixed nearby-attraction walk. A GPS-started plan sends the current location and candidate attraction coordinates to the routing provider to calculate actual pedestrian-network distances. A manually chosen Glasgow starting point does not share GPS coordinates. The site does not persist locations. Choosing **Directions** opens Google Maps and shares the route's stop names and/or coordinates with Google; for a generated walk this includes the chosen start, which may be the visitor's GPS coordinates. Longer routes may be split into separate Google Maps links.
 
 ### Routing behaviour and limitations
 
@@ -243,7 +244,7 @@ The planner compares **all matching candidates within the chosen straight-line r
 
 Search is exact, not a greedy approximation: feasible greedy paths only provide pruning bounds; directed links, disconnected paths, zero-distance links and distance budgets are respected. It yields regularly so controls and cancellation stay responsive. To protect the public provider and mobile browsers, searches with over 50 geographically eligible candidates or those exceeding the computation allowance (two million expanded states / 12 seconds) fail with guidance to narrow the search, rather than silently dropping sights or calling an approximate result optimal. A final measured route must agree with its optimised distance within two metres of rounding tolerance; otherwise planning fails visibly and can be retried.
 
-**Limits of the guarantee:** [OSRM's table API](https://project-osrm.org/docs/v5.24.0/api/#table-service) supplies distances along its fastest/profile-preferred walking paths, not necessarily the physically shortest paths. The app proves the best stop order under those supplied distances, not a global shortest-path guarantee across every street. Dead ends, bridges and access routes can still require reusing a street; avoiding all retracing can itself make a walk longer. Walking times exclude sightseeing. Public requests retain at least one-second spacing and no live requests are needed for the automated optimisation checks.
+**Limits of the guarantee:** [OSRM's table API](https://project-osrm.org/docs/v5.24.0/api/#table-service) supplies distances along its fastest/profile-preferred walking paths, not necessarily the physically shortest paths. The app proves the best stop order under those supplied distances, not a global shortest-path guarantee across every street. Dead ends, bridges and access routes can still require reusing a street; avoiding all retracing can itself make a walk longer. Walking times exclude sightseeing. Generated-walk planner requests are spaced at least one second apart; curated-walk routing uses a separate request path. No live requests are needed for the automated optimisation checks.
 
 Public map and routing endpoints have usage policies and no availability guarantee. Review their current terms and capacity before a large public launch, and configure a contracted or self-hosted provider if needed.
 
@@ -256,7 +257,7 @@ Paths below are relative to the repository root.
 | Path | Responsibility |
 | --- | --- |
 | `artifacts/glasgow-walks/src/App.tsx`, `artifacts/glasgow-walks/src/WalkPlanner.tsx` | Visitor screens, curated details and generated-walk controls. |
-| `artifacts/glasgow-walks/src/ItineraryActions.tsx`, `artifacts/glasgow-walks/src/itinerary-snapshot.ts`, `artifacts/glasgow-walks/src/itinerary-document.ts`, `artifacts/glasgow-walks/src/itinerary-style.ts` | Local print/download actions and self-contained, escaped offline itinerary documents. |
+| `artifacts/glasgow-walks/src/ItineraryActions.tsx`, `artifacts/glasgow-walks/src/itinerary-snapshot.ts`, `artifacts/glasgow-walks/src/itinerary-document.ts`, `artifacts/glasgow-walks/src/itinerary-style.ts` | Directions controls, itinerary snapshots and retained self-contained document-generation utilities; print/download controls are not exposed. |
 | `artifacts/glasgow-walks/src/walk-planner.ts`, `artifacts/glasgow-walks/src/efficient-walk-order.ts` | Foot-routing integration and bounded exact stop-order search. |
 | `artifacts/glasgow-walks/src/AdminPortal.tsx`, `artifacts/glasgow-walks/src/AdminAuth.tsx` | Admin session/access gate and password recovery. |
 | `artifacts/glasgow-walks/src/AdminManager.tsx`, `artifacts/glasgow-walks/src/AdminEditor.tsx`, `artifacts/glasgow-walks/src/AdminCategories.tsx` | Attraction and category management. |
