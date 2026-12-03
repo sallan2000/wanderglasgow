@@ -31,7 +31,12 @@ export default function AdminPortal() {
   const [notice, setNotice] = useState('');
   const [section, setSection] = useState<'attractions' | 'walks'>('attractions');
   const [startingAreaState, setStartingAreaState] = useState({ dirty: false, locked: false });
-  const [pendingSection, setPendingSection] = useState<'attractions' | 'walks' | null>(null);
+  const [attractionState, setAttractionState] = useState({ dirty: false, locked: false });
+  const [pendingSection, setPendingSection] = useState<'attractions' | 'walks' | 'signout' | null>(null);
+  const attractionStateRef = useRef(attractionState);
+  const startingAreaStateRef = useRef(startingAreaState);
+  const onAttractionState = useCallback((dirty: boolean, locked: boolean) => { attractionStateRef.current = { dirty, locked }; setAttractionState({ dirty, locked }); }, []);
+  const onStartingAreaState = useCallback((dirty: boolean, locked: boolean) => { startingAreaStateRef.current = { dirty, locked }; setStartingAreaState({ dirty, locked }); }, []);
   const sectionDialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -105,12 +110,18 @@ export default function AdminPortal() {
 
   const requestSection = (next: 'attractions' | 'walks') => {
     if (next === section) return;
-    if (section === 'attractions' && startingAreaState.locked) return;
-    if (section === 'attractions' && startingAreaState.dirty) {
+    if (section === 'attractions' && (startingAreaStateRef.current.locked || attractionStateRef.current.locked)) return;
+    if (section === 'attractions' && (startingAreaStateRef.current.dirty || attractionStateRef.current.dirty)) {
       setPendingSection(next);
       return;
     }
     setSection(next);
+  };
+
+  const requestSignOut = () => {
+    if (section === 'attractions' && (startingAreaStateRef.current.locked || attractionStateRef.current.locked)) return;
+    if (section === 'attractions' && (startingAreaStateRef.current.dirty || attractionStateRef.current.dirty)) { setPendingSection('signout'); return; }
+    void signOut();
   };
 
   if (!supabase) return (
@@ -123,7 +134,7 @@ export default function AdminPortal() {
   if (!session) return <div className="adm"><SignIn notice={notice} /></div>;
 
   const signOutBtn = (
-    <button className="adm-btn" onClick={() => void signOut()} data-testid="button-signout"><LogOut size={15} /> Sign out</button>
+    <button className="adm-btn" onClick={requestSignOut} disabled={section === 'attractions' && (startingAreaState.locked || attractionState.locked)} data-testid="button-signout"><LogOut size={15} /> Sign out</button>
   );
   const err = outErr && <div className="adm-msg err" role="alert" data-testid="status-signout-error">{outErr}</div>;
 
@@ -155,18 +166,21 @@ export default function AdminPortal() {
       {err && <div style={{ padding: '16px clamp(16px,4vw,56px) 0' }}>{err}</div>}
       <nav className="adm-section-tabs" aria-label="Administration sections">
         <button className={`adm-btn${section === 'attractions' ? ' pri' : ''}`} aria-pressed={section === 'attractions'} onClick={() => requestSection('attractions')} data-testid="admin-tab-attractions">Attractions</button>
-        <button className={`adm-btn${section === 'walks' ? ' pri' : ''}`} aria-pressed={section === 'walks'} onClick={() => requestSection('walks')} disabled={section === 'attractions' && startingAreaState.locked} aria-describedby={section === 'attractions' && startingAreaState.locked ? 'status-starting-area-operation' : undefined} data-testid="admin-tab-walks">Curated walks</button>
+        <button className={`adm-btn${section === 'walks' ? ' pri' : ''}`} aria-pressed={section === 'walks'} onClick={() => requestSection('walks')} disabled={section === 'attractions' && (startingAreaState.locked || attractionState.locked)} aria-describedby={section === 'attractions' && (startingAreaState.locked || attractionState.locked) ? 'status-starting-area-operation' : undefined} data-testid="admin-tab-walks">Curated walks</button>
       </nav>
-      {startingAreaState.locked && section === 'attractions' && <p id="status-starting-area-operation" className="adm-hint" role="status" data-testid="status-starting-area-operation" style={{ padding: '0 clamp(16px,4vw,56px)' }}>Finish saving or deleting the starting area before switching sections.</p>}
-      {section === 'attractions' ? <AdminManager key={userId} onSignOut={signOut} onStartingAreaState={(dirty, locked) => setStartingAreaState({ dirty, locked })} /> : <div className="adm-main"><AdminWalks key={userId} /></div>}
+      {(startingAreaState.locked || attractionState.locked) && section === 'attractions' && <p id="status-starting-area-operation" className="adm-hint" role="status" data-testid="status-starting-area-operation" style={{ padding: '0 clamp(16px,4vw,56px)' }}>Finish saving or deleting before switching sections or signing out.</p>}
+      {section === 'attractions' ? <AdminManager key={userId} userId={userId ?? undefined} onSignOut={requestSignOut} onStartingAreaState={onStartingAreaState} onAttractionState={onAttractionState} /> : <div className="adm-main"><AdminWalks key={userId} /></div>}
       {pendingSection && (
         <div className="adm-ov center" role="alertdialog" aria-modal="true" aria-labelledby="section-discard-title" data-testid="dialog-discard-starting-area-section" ref={sectionDialogRef} tabIndex={-1}>
           <div className="adm-dlg">
             <h2 id="section-discard-title">Discard unsaved changes?</h2>
-            <p>Your starting-area edits have not been saved. Switching sections will discard the name and coordinates you entered.</p>
+            <p>Your {attractionState.dirty ? 'attraction' : 'starting-area'} edits have not been saved. {pendingSection === 'signout' ? 'Signing out' : 'Switching sections'} will discard them.</p>
             <div className="adm-dlg-acts">
               <button className="adm-btn" onClick={() => setPendingSection(null)} data-testid="button-keep-starting-area-edits">Keep editing</button>
-              <button className="adm-btn warn" onClick={() => { const next = pendingSection; setPendingSection(null); setSection(next); }} data-testid="button-discard-starting-area-edits">Discard changes</button>
+              <button className="adm-btn warn" disabled={startingAreaState.locked || attractionState.locked} onClick={() => {
+                if (startingAreaStateRef.current.locked || attractionStateRef.current.locked) return;
+                const next = pendingSection; setPendingSection(null); if (next === 'signout') void signOut(); else setSection(next);
+              }} data-testid="button-discard-starting-area-edits">Discard changes</button>
             </div>
           </div>
         </div>

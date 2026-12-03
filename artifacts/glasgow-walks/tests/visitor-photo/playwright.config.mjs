@@ -1,0 +1,2 @@
+import { defineConfig } from '@playwright/test';
+export default defineConfig({testDir:'.',testMatch:'visitor-photo.spec.mjs',workers:1,outputDir:'../../test-results/visitor-photo',use:{baseURL:'http://127.0.0.1:4198',launchOptions:{args:['--no-sandbox']}},webServer:{command:'pnpm exec vite --config tests/visitor-photo/vite.config.mjs',url:'http://127.0.0.1:4198/tests/visitor-photo/fixture.html',reuseExistingServer:false,timeout:30000}});

@@ -606,6 +606,10 @@ a.button-secondary { text-decoration:none; }
 .plan-stop{display:grid;grid-template-columns:36px 1fr;gap:12px;padding:14px 0;border-bottom:1px solid var(--line)}
 .plan-stop h4{margin:0 0 4px;font-size:15px}.plan-stop p{margin:0;font-size:13px;line-height:1.5;color:var(--ink-soft)}
 .plan-stop small{font:11px var(--app-font-mono);color:var(--ink-soft)}
+.stop-row > div:last-child,.plan-stop > div:last-child{min-width:0}
+.attraction-image{margin:12px 0;max-width:360px}
+.attraction-image img{display:block;width:100%;height:auto;max-height:260px;object-fit:cover;border-radius:8px}
+.attraction-image figcaption{margin-top:5px;color:var(--ink-soft);font-size:11px;line-height:1.4;overflow-wrap:anywhere}
 .plan-others{margin-top:18px;font-size:13px;color:var(--ink-soft)}
 .plan-others li{margin:6px 0}
 

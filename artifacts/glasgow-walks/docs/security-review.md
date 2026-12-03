@@ -46,8 +46,11 @@ enforcement. Tests used isolated fixtures, not real owner credentials or sends.
    equivalent server configuration. Check the actual HTML response, including
    `/admin` SPA fallback responses, with browser developer tools or:
    `curl -I https://YOUR-WEBSITE/admin`. A file in the build is not proof the
-   server applies it. Custom Supabase domains need their HTTPS/WSS origin added
-   to `connect-src`; do not replace the policy with unrestricted wildcards.
+   server applies it. Custom or self-hosted Supabase domains are not covered by
+   the default CSP: add the exact HTTPS origin to `img-src` and `connect-src`,
+   and its WSS origin to `connect-src` if realtime is used. Ensure the server
+   applies the updated policy to all HTML responses. Do not replace the policy
+   with unrestricted wildcards; production remains HTTPS-only.
    Framing is intentionally blocked on production, including embedding the
    published site in third-party previews. HSTS instructs browsers to keep
    using HTTPS on this hostname for one year after a successful HTTPS visit.

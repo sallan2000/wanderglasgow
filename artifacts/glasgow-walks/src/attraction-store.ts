@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { attractions, type Attraction } from './attractions';
+import { attractions, validateImageMetadata, type Attraction, type AttractionImage } from './attractions';
 import { DEFAULT_CATEGORIES, type Theme } from './tours';
 import { validateAccessDetails, type AccessState } from './access-details';
 
@@ -12,12 +12,52 @@ export const supabase = url && key ? createClient(url, key, {
   auth: { storageKey: 'glasgow-walks-admin', persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
 }) : null;
 
+// A photo operation never uses the shared client's mutable authentication for
+// writes. A session transition aborts it; any request already sent remains
+// subject to the server's authorization and cannot be rolled back here.
+export function createPhotoOperation(expectedUserId?: string) {
+  if (!supabase || !url || !key) throw new CatalogueError('Supabase is not configured.');
+  let active = true, epoch = 0;
+  let boundToken: string | undefined;
+  const controller = new AbortController();
+  const cancel = () => { active = false; controller.abort(); };
+  const { data: listener } = supabase.auth.onAuthStateChange((event) => {
+    if (event === 'INITIAL_SESSION') return;
+    epoch++; cancel();
+  });
+  const assertActive = () => { if (!active) throw new DOMException('Photo operation cancelled because the session or editor changed.', 'AbortError'); };
+  return {
+    cancel,
+    close() { cancel(); listener.subscription.unsubscribe(); },
+    assertActive,
+    async client() {
+      const before = epoch;
+      const { data, error } = await supabase!.auth.getSession();
+      assertActive();
+      if (error || !expectedUserId || !data.session?.access_token || data.session.user.id !== expectedUserId || epoch !== before) {
+        cancel(); throw new DOMException('Photo operation cancelled because the session changed.', 'AbortError');
+      }
+      boundToken = data.session.access_token;
+      const token = boundToken;
+      return createClient(url!, key!, {
+        accessToken: async () => { assertActive(); return token; },
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
+        global: { fetch: (input, init) => {
+          assertActive();
+          return fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal });
+        } },
+      });
+    },
+  };
+}
+
 export type ManagedAttraction = Attraction & { published: boolean; updatedAt?: string };
 export type AttractionInput = Omit<ManagedAttraction, 'id' | 'updatedAt'>;
 type Row = {
   id: string; name: string; description: string; place: string; theme: Theme; categories?: Theme[];
   latitude: number; longitude: number; published: boolean; updated_at: string;
   step_free_access?: AccessState; accessible_toilet?: AccessState; seating?: AccessState; access_notes?: string;
+  image_object_key?: string | null; image_alt?: string | null; image_credit?: string | null;
 };
 
 export class CatalogueError extends Error {
@@ -25,6 +65,9 @@ export class CatalogueError extends Error {
 }
 const missingSchema = (error: { code?: string }) => ['PGRST205', 'PGRST202', '42P01', '42883'].includes(error.code ?? '');
 function fail(error: { code?: string; message?: string }): never {
+  if (['PGRST204', '42703'].includes(error.code ?? '') && /\bimage_(object_key|alt|credit)\b/i.test(error.message ?? '')) {
+    throw new CatalogueError('Attraction photos are not enabled yet. Run attraction-images-upgrade.sql in your Supabase SQL Editor, then refresh.');
+  }
   if (['PGRST204', '42703'].includes(error.code ?? '') && /\bcategories\b/i.test(error.message ?? '')) {
     throw new CatalogueError('Multiple categories are not enabled yet. Run the updated categories-upgrade.sql in your Supabase SQL Editor, then refresh.');
   }
@@ -42,7 +85,13 @@ function client() {
 function fromRow(row: Row): ManagedAttraction {
   return { id: row.id, name: row.name, description: row.description, place: row.place,
     theme: row.theme, categories: row.categories ?? [row.theme], lat: Number(row.latitude), lon: Number(row.longitude),
-    published: row.published, updatedAt: row.updated_at, access: accessFromRow(row) };
+    published: row.published, updatedAt: row.updated_at, access: accessFromRow(row), image: imageFromRow(row) };
+}
+
+function imageFromRow(row: Row): AttractionImage | undefined {
+  if (!row.image_object_key) return undefined;
+  try { return validateImageMetadata({ key: row.image_object_key, alt: row.image_alt ?? '', credit: row.image_credit ?? '' }); }
+  catch { return undefined; }
 }
 
 function accessFromRow(row: Row) {
@@ -243,6 +292,14 @@ export async function loadPublicCatalogue(signal?: AbortSignal): Promise<{ attra
 }
 export function listManagedAttractions() { return readRows(false); }
 
+export async function reloadManagedAttraction(id: string, scoped: NonNullable<typeof supabase>): Promise<ManagedAttraction> {
+  const { data, error } = await scoped.from('glasgow_attractions').select('*').eq('id', id).maybeSingle();
+  if (error) fail(error);
+  if (!data) throw new CatalogueError('This attraction no longer exists or is not accessible. Your unsaved edits remain here; copy them before closing.');
+  if (!data.updated_at) throw new CatalogueError('The attraction has no concurrency token. Your edits remain here; try refreshing again.');
+  return fromRow(data as Row);
+}
+
 export async function saveAttraction(input: AttractionInput, existing?: ManagedAttraction): Promise<ManagedAttraction> {
   const valid = validateAttraction(input);
   const row = { name: valid.name, description: valid.description, place: valid.place, theme: valid.theme, categories: valid.categories,
@@ -258,6 +315,18 @@ export async function saveAttraction(input: AttractionInput, existing?: ManagedA
     query = client().from('glasgow_attractions').insert({ ...row, id: crypto.randomUUID() }).select().single();
   }
   const { data, error } = await query;
+  if (error) fail(error);
+  if (!data) throw new CatalogueError('This entry was changed or removed by another administrator. Refresh the list before editing again.');
+  return fromRow(data as Row);
+}
+
+// Photo writes are separate so ordinary saves work on pre-image schemas.
+export async function saveAttractionImage(existing: ManagedAttraction, image: AttractionImage | undefined, scoped: NonNullable<typeof supabase>): Promise<ManagedAttraction> {
+  if (!existing.updatedAt) throw new CatalogueError('Refresh this attraction before changing its photo.');
+  const valid = image ? validateImageMetadata(image) : undefined;
+  const { data, error } = await scoped.from('glasgow_attractions').update({
+    image_object_key: valid?.key ?? null, image_alt: valid?.alt ?? null, image_credit: valid?.credit ?? null,
+  }).eq('id', existing.id).eq('updated_at', existing.updatedAt).select().maybeSingle();
   if (error) fail(error);
   if (!data) throw new CatalogueError('This entry was changed or removed by another administrator. Refresh the list before editing again.');
   return fromRow(data as Row);

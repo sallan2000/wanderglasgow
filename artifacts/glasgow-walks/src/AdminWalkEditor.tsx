@@ -49,7 +49,7 @@ type Props = {
   onClose: () => void;
 };
 const stopKey = (s: { name: string; lat: number; lon: number }) => `${s.name.trim().toLowerCase()}|${s.lat}|${s.lon}`;
-const snap = (s: Stop) => ({ name: s.name, place: s.place, lat: s.lat, lon: s.lon, story: s.story, ...(s.access ? { access: { ...s.access } } : {}) });
+const snap = (s: Stop) => ({ name: s.name, place: s.place, lat: s.lat, lon: s.lon, story: s.story, ...(s.access ? { access: { ...s.access } } : {}), ...(s.attractionId !== undefined ? { attractionId: s.attractionId } : {}) });
 
 export default function AdminWalkEditor({ walk, categories, attractions, attractionsLoading, attractionsError, onReloadSources, onSaved, onClose }: Props) {
   const uid = useRef(0);
@@ -116,11 +116,17 @@ export default function AdminWalkEditor({ walk, categories, attractions, attract
   const changeStops = (fn: (s: Row[]) => Row[]) => { setStops(fn); invalidate(); };
   const add = (a: ManagedAttraction) => {
     if (stops.length >= 30 || stops.some(s => stopKey(s) === stopKey(a))) return;
-    changeStops(s => [...s, { uid: ++uid.current, name: a.name, place: a.place, lat: a.lat, lon: a.lon, story: a.description, ...(a.access ? { access: { ...a.access } } : {}) }]);
+    changeStops(s => [...s, { uid: ++uid.current, name: a.name, place: a.place, lat: a.lat, lon: a.lon, story: a.description, attractionId: a.id, ...(a.access ? { access: { ...a.access } } : {}) }]);
   };
   const move = (i: number, d: number) => changeStops(s => { const n = [...s]; const j = i + d; if (j < 0 || j >= n.length) return s; [n[i], n[j]] = [n[j], n[i]]; return n; });
   const remove = (i: number) => changeStops(s => s.filter((_, k) => k !== i));
   const setStory = (id: number, story: string) => setStops(s => s.map(r => r.uid === id ? { ...r, story } : r));
+  const setLink = (id: number, attractionId: string) => setStops(rows => rows.map(r => {
+    if (r.uid !== id) return r;
+    if (attractionId && attractions.some(a => a.id === attractionId)) return { ...r, attractionId };
+    if (!attractionId) { const { attractionId: _old, ...unlinked } = r; return unlinked; }
+    return r;
+  }));
 
   const plain = (): Stop[] => stops.map(({ uid: _u, ...s }) => s);
   const measure = async (): Promise<{ distanceKm: number; minutes: number } | null> => {
@@ -239,7 +245,11 @@ export default function AdminWalkEditor({ walk, categories, attractions, attract
 
             {stops.length === 0 ? <div className="adm-empty" style={{ padding: 28 }} data-testid="walk-status-no-stops"><p style={{ margin: 0 }}>No stops yet. Drafts may be saved empty; publishing needs 2 to 30.</p></div> : (
               <ol className="walk-stops" data-testid="walk-list-stops">
-                {stops.map((s, i) => (
+                {stops.map((s, i) => {
+                  const linked = attractions.find(a => a.id === s.attractionId);
+                  const suggestions = attractions.filter(a => stopKey(a) === stopKey(s));
+                  const suggestion = !attractionsLoading && !attractionsError && !s.attractionId && suggestions.length === 1 ? suggestions[0] : undefined;
+                  return (
                   <li key={s.uid} className="walk-stop" data-testid={`walk-stop-${i}`}>
                     <div className="walk-stop-h">
                       <div><div className="adm-kick">Stop {i + 1}</div><h4>{s.name}</h4><span className="adm-hint">{s.place || 'No address given'}</span></div>
@@ -249,11 +259,22 @@ export default function AdminWalkEditor({ walk, categories, attractions, attract
                         <button type="button" className="adm-ibtn" onClick={() => remove(i)} aria-label={`Remove ${s.name}`} data-testid={`walk-button-remove-${i}`}><Trash2 size={16} /></button>
                       </div>
                     </div>
+                    <p className="adm-hint" data-testid={`walk-link-status-${i}`}>
+                      {!s.attractionId ? 'Not linked to an attraction.' : linked ? `Linked to ${linked.name} (${linked.id}).` : attractionsLoading || attractionsError ? `Linked attraction ${s.attractionId} (catalogue unavailable).` : `Linked attraction ${s.attractionId} is missing from the catalogue.`}
+                    </p>
+                    {suggestion && <p className="adm-hint" data-testid={`walk-link-suggestion-${i}`}>Possible match: {suggestion.name} ({suggestion.id}). Select it below to link; nothing is linked automatically.</p>}
+                    <label className="adm-lab" htmlFor={`walk-link-${s.uid}`}>Attraction link</label>
+                    <select id={`walk-link-${s.uid}`} className="adm-in" value={s.attractionId ?? ''} onChange={e => setLink(s.uid, e.target.value)} disabled={attractionsLoading || !!attractionsError} data-testid={`walk-select-link-${i}`}>
+                      <option value="">Not linked</option>
+                      {s.attractionId && !linked && <option value={s.attractionId}>Missing attraction: {s.attractionId}</option>}
+                      {attractions.map(a => <option key={a.id} value={a.id}>{a.name} · {a.place || 'No address'} · {a.lat}, {a.lon} · {a.id}{a.published ? '' : ' (draft)'}</option>)}
+                    </select>
+                    {s.attractionId !== undefined && <button type="button" className="adm-btn" onClick={() => setLink(s.uid, '')} data-testid={`walk-button-unlink-${i}`}>Unlink attraction</button>}
                     <label className="adm-lab" htmlFor={`walk-story-${s.uid}`}>Story</label>
                     <textarea id={`walk-story-${s.uid}`} className={`adm-in${tried && (s.story.trim().length < 10 || s.story.trim().length > 5000) ? ' bad' : ''}`} value={s.story} onChange={e => setStory(s.uid, e.target.value)} data-testid={`walk-input-story-${i}`} />
                     <p className="adm-hint" style={{ margin: 0 }}>{s.story.trim().length.toLocaleString()} / 5,000 characters (minimum 10)</p>
                   </li>
-                ))}
+                ); })}
               </ol>
             )}
 

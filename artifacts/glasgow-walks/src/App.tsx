@@ -17,6 +17,7 @@ import { curatedItinerary } from './itinerary-snapshot';
 import { isTheme, readThemePersistence, setThemePersistence } from './lib/theme';
 import type { NavigationPoint } from './route-url';
 import GoogleMapsNavigationLink from './GoogleMapsNavigationLink';
+import AttractionImage, { useCatalogueImages } from './AttractionImage';
 
 
 const themeCount = (theme: Theme, tours: Tour[]) => {
@@ -243,7 +244,8 @@ function PublicApp() {
   );
 }
 
-function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () => void; notify: (message: string) => void }) {
+export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () => void; notify: (message: string) => void }) {
+  const images = useCatalogueImages(true);
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstance = useRef<any>(null);
   const routeLayer = useRef<any>(null);
@@ -392,7 +394,7 @@ function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () => void
         {tour.stops.map((stop, index) => (
           <article className="stop-row" key={stop.name} data-testid={`stop-${tour.id}-${index + 1}`}>
             <div className="stop-num">{String(index + 1).padStart(2, '0')}</div>
-            <div><h4>{stop.name}</h4><p>{stop.place} · {stop.story}</p></div>
+            <div><h4>{stop.name}</h4><p>{stop.place} · {stop.story}</p><AttractionImage image={stop.attractionId ? images?.get(stop.attractionId) : undefined} retryToken={images} /></div>
           </article>
         ))}
         <button

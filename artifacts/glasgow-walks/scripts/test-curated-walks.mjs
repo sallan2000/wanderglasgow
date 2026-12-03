@@ -114,3 +114,6 @@ try {
   } finally { globalThis.fetch = originalFetch; }
   console.log('Curated-walk checks passed: input validation, ordered snapshots, publication queries, setup-only fallback, empty/error states, conflict-safe CRUD, network metrics and geometry, malformed routes and cancellation. No remote database was modified.');
 } finally { await rm(dir, { recursive: true, force: true }); }
+
+// Also exercise the real store and Supabase client against local PostgreSQL JSONB.
+await import('../tests/walk-browser/attraction-persistence.mjs');

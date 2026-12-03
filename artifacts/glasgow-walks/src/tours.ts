@@ -2,7 +2,7 @@
 import type { AccessDetails } from './access-details';
 export type Theme = string;
 export const DEFAULT_CATEGORIES = ['Art', 'Music', 'History', 'Sport'];
-export type Stop = { name: string; place: string; lat: number; lon: number; story: string; access?: AccessDetails };
+export type Stop = { name: string; place: string; lat: number; lon: number; story: string; access?: AccessDetails; attractionId?: string };
 export type Tour = {
   id: string;
   theme: Theme;

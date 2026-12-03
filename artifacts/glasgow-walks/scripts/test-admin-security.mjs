@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { PGlite } from '@electric-sql/pglite';
+import { installStorageFixture } from './pglite-storage-fixture.mjs';
 
 // Exercise actual PostgreSQL policies in an isolated in-memory database.
 // Does not connect to Replit databases or mutate the owner's Supabase project.
@@ -31,6 +32,7 @@ try {
     insert into auth.users values
       ('${admin}', 'owner@example.invalid'), ('${ordinary}', 'visitor@example.invalid');
   `);
+  await installStorageFixture(db);
   const setup = await readFile('public/setup.sql', 'utf8');
   await db.exec(setup);
   await db.exec((await readFile('supabase/grant-admin.sql', 'utf8')).replace('REPLACE_WITH_ADMIN_EMAIL', 'owner@example.invalid'));

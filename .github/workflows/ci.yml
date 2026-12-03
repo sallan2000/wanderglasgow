@@ -57,6 +57,8 @@ jobs:
           - test:admin
           - test:email
           - test:access
+          - test:attraction-images:schema
+          - test:attraction-images:client
           - test:walks
           - test:starting-areas
           - test:itinerary
@@ -115,6 +117,11 @@ jobs:
           echo "Vite did not become ready within 30 seconds" >&2
           exit 1
       - run: pnpm --filter @workspace/glasgow-walks exec playwright install chromium
+      - run: pnpm --filter @workspace/glasgow-walks run test:attraction-images:browser
+      - run: pnpm --filter @workspace/glasgow-walks run test:attraction-image-editor:browser
+        env:
+          TMPDIR: ${{ runner.temp }}
+      - run: pnpm --filter @workspace/glasgow-walks run test:visitor-photo:browser
       - run: pnpm --filter @workspace/glasgow-walks run test:planner
       - run: pnpm --filter @workspace/glasgow-walks run test:walks
       - run: pnpm --filter @workspace/glasgow-walks run test:itinerary:browser
