@@ -18,6 +18,35 @@ async function resolveSave(page, index, saved) {
   await page.evaluate(({ index, saved }) => window.walkListFixture.resolveSave(index, saved), { index, saved });
 }
 
+test('reopening reloads source locations and preserves edits while sources fail or load', async ({ page }) => {
+  const verify = await isolateWalkList(page);
+  const original = { ...walk('walk-a', 'Riverside Route'), stops: [{ name: 'Old place', place: 'Old address', lat: 55.8, lon: -4.1, story: 'Original story here', attractionId: 'a' }] };
+  await loadRows(page, [original]);
+  await page.evaluate(() => { window.walkSourcesFixture.deferred = true; });
+  await page.getByTestId('walk-button-edit-walk-a').click();
+  await expect(page.getByTestId('walk-link-status-0')).toContainText('catalogue unavailable');
+  await page.getByTestId('walk-input-story-0').fill('Draft story survives source loading.');
+  const attr = { id: 'a', name: 'New place', place: 'New address', lat: 55.9, lon: -4.2, description: 'Catalogue story', theme: 'History', published: true };
+  await page.evaluate(a => window.walkSourcesFixture.requests[0].resolve([a]), attr);
+  await expect(page.getByTestId('walk-location-warning-0')).toContainText('55.9, -4.2');
+  await expect(page.getByTestId('walk-input-story-0')).toHaveValue('Draft story survives source loading.');
+  await page.getByTestId('walk-button-close').click();
+  await page.getByTestId('walk-button-confirm-discard').click();
+  await page.getByTestId('walk-button-edit-walk-a').click();
+  await expect(page.getByTestId('walk-button-update-location-0')).toHaveCount(0);
+  await page.evaluate(() => window.walkSourcesFixture.requests[1].reject(new Error('offline')));
+  await expect(page.getByTestId('walk-status-attractions-error')).toBeVisible();
+  await expect(page.getByTestId('walk-button-update-location-0')).toHaveCount(0);
+  await page.getByTestId('walk-button-retry-attractions').click();
+  await page.evaluate(a => window.walkSourcesFixture.requests[2].resolve([a]), { ...attr, lat: 55.95 });
+  await expect(page.getByTestId('walk-location-warning-0')).toContainText('55.95, -4.2');
+  await page.getByTestId('walk-button-update-location-0').click();
+  await page.getByTestId('walk-button-save-draft').click();
+  await expect.poll(() => page.evaluate(() => window.walkListFixture.state.saveRequests.length)).toBe(1);
+  await resolveSave(page, 0);
+  await verify();
+});
+
 test('saved walk updates its row, closes its editor, and does not close a replacement editor', async ({ page }) => {
   const verify = await isolateWalkList(page);
   await loadRows(page, [walk('walk-a', 'Riverside Route'), walk('walk-b', 'Museum Loop', 'Museums')]);

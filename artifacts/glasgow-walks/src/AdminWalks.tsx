@@ -79,7 +79,7 @@ export default function AdminWalks() {
   }, []);
   useEffect(() => { void load(); void loadSources(); }, [load, loadSources]);
 
-  const open = (walk?: ManagedWalk) => { setEditing({ walk, key: ++keyN.current }); if (srcError || !categories.length) void loadSources(); };
+  const open = (walk?: ManagedWalk) => { void loadSources(); setEditing({ walk, key: ++keyN.current }); };
 
   const makeSaved = (key: number) => (saved: ManagedWalk, wasNew: boolean) => {
     if (!alive.current) return;

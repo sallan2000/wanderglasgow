@@ -1,0 +1,6 @@
+.category-photo-editor { margin: 1rem 0; padding: 1rem; border: 1px solid #cbd5e1; border-radius: .6rem; min-width: 0; overflow-wrap: anywhere; }
+.category-photo-editor label { display: block; font-weight: 600; margin-top: .8rem; }
+.category-photo-editor input { max-width: 100%; }
+.category-photo-preview { display: block; max-width: 100%; width: 24rem; max-height: 18rem; object-fit: contain; margin: .75rem 0; }
+.category-photo-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1rem; }
+.category-photo-latest { margin: 1rem 0; border-left: 3px solid #9a6700; padding-left: 1rem; }

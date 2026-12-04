@@ -4,7 +4,8 @@ import { existsSync } from 'node:fs';
 export default defineConfig({
   testDir: './tests/walk-browser',
   testMatch: '**/*.spec.mjs',
-  testIgnore: '**/admin-walks.spec.mjs',
+  // GPS fixtures use the separate email-backed server and run in test:gps:browser.
+  testIgnore: ['**/admin-walks.spec.mjs', '**/gps-accuracy.spec.mjs'],
   fullyParallel: false,
   workers: 1,
   retries: 0,

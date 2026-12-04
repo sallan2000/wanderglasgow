@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import AdminCategories from '../../src/AdminCategories';
 import AdminManager from '../../src/AdminManager';
+import AdminPortal from '../../src/AdminPortal';
+import { supabase } from '../../src/attraction-store';
+import '../../src/CategoryImages.css';
 import '../../src/index.css';
 import '../../src/admin.css';
 
@@ -18,7 +21,7 @@ function Harness() {
   const [categories, setCategories] = useState(fixture.categories);
   const [notice, setNotice] = useState('');
   return <>
-    <AdminCategories categories={categories} loading={false} error="" needsSetup={false}
+    <AdminCategories categories={categories} userId="fixture-admin-a" loading={false} error="" needsSetup={false}
       onAdded={name => setCategories(current => [...current, name])}
       onRemoved={(name, replacement) => setCategories(current => current.filter(category => category !== name))}
       onRefresh={() => {}} onClose={() => {}} />
@@ -27,5 +30,7 @@ function Harness() {
   </>;
 }
 
-createRoot(document.getElementById('root')!).render(new URLSearchParams(location.search).has('attractions')
-  ? <AdminManager onSignOut={() => {}} onStartingAreaState={() => {}} /> : <Harness />);
+const params = new URLSearchParams(location.search);
+(window as unknown as { fixtureAuth: NonNullable<typeof supabase>['auth'] }).fixtureAuth = supabase!.auth;
+createRoot(document.getElementById('root')!).render(params.has('portal') ? <AdminPortal /> : params.has('attractions')
+  ? <AdminManager userId="fixture-admin-a" onSignOut={() => {}} onStartingAreaState={() => {}} /> : <Harness />);

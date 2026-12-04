@@ -52,7 +52,10 @@ export function loadLeaflet(): Promise<any> {
   return leafletLoad;
 }
 
-export function getPosition(): Promise<{ lat: number; lon: number }> {
+export type PositionWithAccuracy = { lat: number; lon: number; accuracy: number | null };
+
+// Geolocation accuracy is an estimate in metres, not a guarantee.
+export function getPositionWithAccuracy(): Promise<PositionWithAccuracy> {
   return new Promise((resolve, reject) => {
     if (!navigator.geolocation) {
       reject(Object.assign(new Error('Location is not available in this browser.'), { code: 0 }));
@@ -63,9 +66,22 @@ export function getPosition(): Promise<{ lat: number; lon: number }> {
       return;
     }
     navigator.geolocation.getCurrentPosition(
-      (location) => resolve({ lat: location.coords.latitude, lon: location.coords.longitude }),
+      (location) => {
+        const accuracy = location.coords.accuracy;
+        resolve({
+          lat: location.coords.latitude,
+          lon: location.coords.longitude,
+          accuracy: typeof accuracy === 'number' && Number.isFinite(accuracy) && accuracy >= 0 ? accuracy : null,
+        });
+      },
       (error) => reject(error),
       { enableHighAccuracy: true, timeout: 12000, maximumAge: 0 },
     );
   });
+}
+
+// Keep the original coordinates-only API (including its exact object shape).
+export async function getPosition(): Promise<{ lat: number; lon: number }> {
+  const { lat, lon } = await getPositionWithAccuracy();
+  return { lat, lon };
 }

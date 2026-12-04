@@ -50,6 +50,13 @@ try {
   }
   const setup = await readFile(join(temp, 'public/setup.sql'), 'utf8');
   const upgrade = await readFile(join(temp, 'public/attraction-images-upgrade.sql'), 'utf8');
+  const categoryUpgrade = await readFile(join(temp, 'public/category-images-upgrade.sql'), 'utf8');
+  const curatedUpgrade = await readFile(join(temp, 'public/curated-walks-upgrade.sql'), 'utf8');
+  for (const [name, sql] of [['setup', setup], ['category images', categoryUpgrade], ['curated walks', curatedUpgrade]]) {
+    const walkLock = sql.indexOf('lock table public.glasgow_curated_walks');
+    const categories = sql.indexOf('do $setup_categories$');
+    assert(walkLock >= 0 && categories > walkLock, `${name}: walk lock must precede category DDL`); checks++;
+  }
   const ordered = ['begin;', 'do $walk_attraction_id_preflight$', 'create schema if not exists glasgow_walks_private',
     'create table public.glasgow_attraction_categories', 'create table if not exists public.glasgow_starting_areas',
     'create table if not exists public.glasgow_curated_walks', 'do $walk_seed$', 'do $seed$',
@@ -164,6 +171,10 @@ try {
   eq((await rows(legacy, "select public.glasgow_valid_walk_stops('[{\"attractionId\":null}]'::jsonb) as valid"))[0].valid, true, 'legacy validator unchanged');
   eq((await rows(legacy, "select count(*)::int as n from information_schema.columns where table_schema='public' and table_name='glasgow_attractions' and column_name='image_object_key'"))[0].n, 0, 'failed upgrade rolls back schema changes');
   eq((await rows(legacy, "select count(*)::int as n from storage.buckets where id='attraction-images'"))[0].n, 0, 'failed upgrade rolls back bucket changes');
+  await assert.rejects(legacy.exec(curatedUpgrade), e => e.message.includes('existing curated walk stops contain an invalid attractionId')); checks++;
+  await legacy.exec('rollback');
+  eq(await rows(legacy, 'select * from public.glasgow_curated_walks'), legacyBefore, 'curated preflight preserves legacy data');
+  eq((await rows(legacy, "select to_regclass('public.glasgow_attraction_categories') as categories"))[0].categories, null, 'curated preflight precedes category DDL');
   await legacy.exec("update public.glasgow_curated_walks set stops='[]'");
   await legacy.exec(upgrade);
   eq((await rows(legacy, "select public.glasgow_valid_walk_stops('[{\"attractionId\":null}]'::jsonb) as valid"))[0].valid, false, 'repaired data permits upgrade');
@@ -190,6 +201,65 @@ try {
   eq((await rows(fresh, "select to_regclass('public.glasgow_attractions') as attractions, to_regclass('public.glasgow_curated_walks') as walks"))[0], { attractions: null, walks: null }, 'late failure rolls back all setup schema and seeds');
   await fresh.exec("delete from storage.objects; delete from storage.buckets");
   await fresh.exec(setup); await fresh.exec(setup);
+  // Category images use the same bucket but a name-bound key and their own
+  // server-owned concurrency token. Exercise the generated upgrade twice.
+  await fresh.exec(`insert into glasgow_walks_private.admin_users values ('${admin}');`);
+  const categoryKey = `categories/${createHash('sha256').update('Art').digest('hex')}/12345678-1234-1234-1234-123456789abc.png`;
+  const firstVersion = (await rows(fresh, "select image_version from public.glasgow_attraction_categories where name='Art'"))[0].image_version;
+  await fresh.exec(`set role authenticated; select set_config('request.jwt.claim.sub','${admin}',false);`);
+  await fresh.query("update public.glasgow_attraction_categories set image_key=$1,image_alt='Art image',image_credit='Credit' where name='Art'", [categoryKey]);
+  const savedCategory = (await rows(fresh, "select * from public.glasgow_attraction_categories where name='Art'"))[0];
+  assert.notEqual(savedCategory.image_version, firstVersion); checks++;
+  await fresh.exec("update public.glasgow_attraction_categories set image_alt=image_alt where name='Art'");
+  const secondVersion = (await rows(fresh, "select image_version from public.glasgow_attraction_categories where name='Art'"))[0].image_version;
+  assert.notEqual(secondVersion, savedCategory.image_version); checks++;
+  eq((await rows(fresh, "update public.glasgow_attraction_categories set image_alt='stale' where name='Art' and image_version=$1 returning name", [firstVersion])).length, 0, 'stale version cannot update');
+  await fresh.exec('begin');
+  await fresh.exec("update public.glasgow_attraction_categories set image_alt='rolled back' where name='Art'");
+  await fresh.exec('rollback');
+  eq((await rows(fresh, "select image_version from public.glasgow_attraction_categories where name='Art'"))[0].image_version, secondVersion, 'rollback preserves version');
+  await rejects(fresh.exec("update public.glasgow_attraction_categories set name='New name' where name='Art'"), '42501');
+  await rejects(fresh.exec("update public.glasgow_attraction_categories set image_version=gen_random_uuid() where name='Art'"), '42501');
+  for (const assignment of ["image_alt=null", "image_alt=''", "image_key='bad'", "image_key=replace(image_key,'.png','.gif')", "image_key=replace(image_key,'categories/','attractions/')"]) {
+    await rejects(fresh.exec(`update public.glasgow_attraction_categories set ${assignment} where name='Art'`), '23514');
+  }
+  await fresh.query('insert into storage.objects values ($1,$2)', ['attraction-images', categoryKey]);
+  await fresh.exec('reset role');
+  await fresh.exec(categoryUpgrade); await fresh.exec(categoryUpgrade); await fresh.exec(upgrade);
+  eq((await rows(fresh, "select image_key,image_version from public.glasgow_attraction_categories where name='Art'"))[0], { image_key: categoryKey, image_version: secondVersion }, 'upgrades preserve category image and version');
+  // A previously downloaded script has no way to know the new namespace. It
+  // overwrites the shared restrictive policies; the new upgrade must recover.
+  const oldUpgrade = upgrade.replaceAll('^(attractions|categories)/', '^attractions/');
+  assert.notEqual(oldUpgrade, upgrade); checks++;
+  await fresh.exec(oldUpgrade);
+  await fresh.exec(`set role authenticated; select set_config('request.jwt.claim.sub','${admin}',false);`);
+  await rejects(fresh.query('insert into storage.objects values ($1,$2)', ['attraction-images', categoryKey.replace('.png','.jpg')]), '42501');
+  await fresh.exec('reset role');
+  await fresh.exec(categoryUpgrade);
+  eq((await rows(fresh, "select image_key,image_version from public.glasgow_attraction_categories where name='Art'"))[0], { image_key: categoryKey, image_version: secondVersion }, 'old upgrade recovery preserves metadata');
+  // Both old category-containing upgrades revoke table privileges without
+  // re-granting image columns. Model that revoke and verify actual recovery.
+  await fresh.exec('revoke all on public.glasgow_attraction_categories from public, anon, authenticated; grant select on public.glasgow_attraction_categories to anon, authenticated; grant insert on public.glasgow_attraction_categories to authenticated;');
+  await fresh.exec(`set role authenticated; select set_config('request.jwt.claim.sub','${admin}',false);`);
+  await rejects(fresh.exec("update public.glasgow_attraction_categories set image_alt='new' where name='Art'"), '42501');
+  await fresh.exec('reset role');
+  await fresh.exec(categoryUpgrade);
+  await fresh.exec(`set role authenticated; select set_config('request.jwt.claim.sub','${admin}',false);`);
+  eq((await rows(fresh, "update public.glasgow_attraction_categories set image_alt='Art image' where name='Art' returning name")).length, 1, 'category upgrade restores image update grant');
+  await fresh.exec('reset role');
+  await fresh.exec(`create policy broad_categories on public.glasgow_attraction_categories for update to public using (true) with check (true);
+    create policy broad_storage on storage.objects for all to public using (true) with check (true);`);
+  await fresh.exec(`set role authenticated; select set_config('request.jwt.claim.sub','${visitor}',false);`);
+  eq((await rows(fresh, "update public.glasgow_attraction_categories set image_alt='bad' where name='Art' returning name")).length, 0);
+  await rejects(fresh.query('insert into storage.objects values ($1,$2)', ['attraction-images', categoryKey.replace('.png','.webp')]), '42501');
+  await fresh.exec('reset role; set role anon');
+  eq((await rows(fresh, "select image_key from public.glasgow_attraction_categories where name='Art'"))[0].image_key, categoryKey);
+  await rejects(fresh.query('insert into storage.objects values ($1,$2)', ['attraction-images', categoryKey.replace('.png','.jpg')]), '42501');
+  await fresh.exec(`reset role; set role authenticated; select set_config('request.jwt.claim.sub','${admin}',false);`);
+  for (const ext of ['jpg','webp']) await fresh.query('insert into storage.objects values ($1,$2)', ['attraction-images', categoryKey.replace('.png',`.${ext}`)]);
+  await rejects(fresh.query('insert into storage.objects values ($1,$2)', ['attraction-images', categoryKey.replace('.png','.gif')]), '42501');
+  eq((await rows(fresh, 'delete from storage.objects where name=$1 returning name', [categoryKey])).length, 1);
+  await fresh.exec('reset role');
   eq((await rows(fresh, 'select count(*)::int as n from public.glasgow_attractions where image_object_key is not null'))[0].n, 0);
   eq((await rows(fresh, "select count(*)::int as n from storage.buckets where id='attraction-images'"))[0].n, 1);
   console.log(`Attraction image schema: ${checks} checks passed (PGlite fixture; no actual Supabase Storage API tested).`);

@@ -22,14 +22,14 @@ const walk = {
 Object.assign(window, {
   walkFixture: {
     state,
-    complete(index: number, distanceKm = 2.4, minutes = 32) {
+    complete(index: number, distanceKm = 2.4, minutes = 32, snapAssessment = { maxDistanceMeters: 0, distantIndices: [] as number[], unverifiedIndices: [] as number[] }) {
       const routeStops = state.requests[index].stops as typeof stops;
       const geometry = {
         type: 'LineString',
         coordinates: routeStops.flatMap((s, i) => i === 0
           ? [[s.lon, s.lat]] : [[s.lon + 0.0002, s.lat + 0.0003], [s.lon, s.lat]]),
       };
-      state.requests[index].resolve({ distanceKm, minutes, geometry });
+      state.requests[index].resolve({ distanceKm, minutes, geometry, snapAssessment });
     },
     fail(index: number) { state.requests[index].reject(new CatalogueError('Fixture walking route unavailable')); },
     failNextSave() { state.failNextSave = true; },
@@ -41,7 +41,7 @@ function Harness() {
   return <>
     <button type="button" data-testid="fixture-reopen" onClick={() => setOpen(true)}>Open editor</button>
     {!open && <p data-testid="fixture-closed">Editor closed without saving</p>}
-    {open && <AdminWalkEditor walk={walk} categories={['History']}
+    {open && <AdminWalkEditor walk={state.savedWalk ?? walk} categories={['History']}
       attractions={[]} attractionsLoading={false} attractionsError=""
       onReloadSources={() => {}} onSaved={() => setOpen(false)}
       onClose={() => setOpen(false)} />}

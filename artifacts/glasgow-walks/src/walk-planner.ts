@@ -2,6 +2,7 @@ import { attractions, attractionCategories, distanceKm, type Attraction, type Po
 import type { Theme } from './tours';
 import { matchesAccessPreference, type AccessPreference } from './access-details';
 import { findEfficientOrderAsync, MAX_WALK_CANDIDATES, WalkOptimisationLimitError } from './efficient-walk-order';
+import { assessRouteSnap, SNAP_REVIEW_METERS, type SnapAssessment } from './route-snap';
 export { findEfficientOrder } from './efficient-walk-order';
 
 // The "5 km+" choice is a bounded search, not an unlimited walking request.
@@ -24,6 +25,8 @@ export type PlannedWalk = {
   distanceMeters: number;
   durationSeconds: number;
   geometry: { type: 'LineString'; coordinates: [number, number][] };
+  snapAssessment: SnapAssessment;
+  tableSnapWarning: string | null;
   excludedCount: number;
   accessPreference?: AccessPreference;
 };
@@ -115,13 +118,22 @@ export async function planAttractionWalk(
         row.some(v => v !== null && (typeof v !== 'number' || !Number.isFinite(v) || v < 0)))) {
     throw new WalkPlanningError('The walking service returned incomplete distances. Please try again.', 'service');
   }
+  // Table distances compare every candidate, not only stops in the final route.
+  // Source and destination snaps may differ and either can affect optimisation.
+  const points = [origin, ...candidates];
+  const assessments = [assessRouteSnap(points, table.sources), assessRouteSnap(points, table.destinations)];
+  const distant = assessments.some(a => a.distantIndices.length > 0);
+  const unverified = assessments.some(a => a.unverifiedIndices.length > 0);
+  const tableSnapWarning = distant || unverified
+    ? `${distant ? `The walking service matched one or more search locations over ${SNAP_REVIEW_METERS} m from the requested location. ` : ''}${unverified ? 'Some search location matches could not be verified. ' : ''}Nearby distances, exclusions and the selected order may be affected, including sights not on the route. Gaps to the walking network are not included in distances or checked for walkability; check access locally.`
+    : null;
   // "Nearby" means reachable by foot within the radius, not just close across a river.
   const reachable = candidates.map((item, index) => ({ item, index: index + 1, distance: table.distances[0][index + 1] }))
     .filter(entry => typeof entry.distance === 'number' && Number.isFinite(entry.distance) &&
       entry.distance >= 0 && entry.distance <= options.radiusKm * 1000)
     .sort((a, b) => a.distance - b.distance);
   if (!reachable.length) throw new WalkPlanningError(
-    'No matching attractions are within that walking distance. Try a wider radius or all categories.', 'empty');
+    `No matching attractions are within that walking distance. Try a wider radius or all categories.${tableSnapWarning ? ` ${tableSnapWarning}` : ''}`, 'empty');
   const indices = [0, ...reachable.map(entry => entry.index)];
   const matrix = indices.map(a => indices.map(b => table.distances[a][b] as number | null));
   let chosen;
@@ -133,7 +145,7 @@ export async function planAttractionWalk(
     throw error;
   }
   if (!chosen.order.length) throw new WalkPlanningError(
-    'No matching attractions fit the walking-distance limit. Try a closer starting point or increase the limit.', 'empty');
+    `No matching attractions fit the walking-distance limit. Try a closer starting point or increase the limit.${tableSnapWarning ? ` ${tableSnapWarning}` : ''}`, 'empty');
   const stops = chosen.order.map(index => reachable[index - 1].item);
   const routeCoordinates = [origin, ...stops].map(point => `${point.lon},${point.lat}`).join(';');
   const result = await routingJson(
@@ -154,6 +166,8 @@ export async function planAttractionWalk(
     origin, theme: Array.isArray(options.theme) ? [...options.theme] : options.theme, stops, accessPreference,
     nearby: reachable.map(({ item, distance }) => ({ ...item, walkingDistanceMeters: distance, included: selected.has(item.id) })),
     distanceMeters: route.distance, durationSeconds: route.duration, geometry: route.geometry,
+    snapAssessment: assessRouteSnap([origin, ...stops], result.waypoints),
+    tableSnapWarning,
     excludedCount: reachable.length - stops.length,
   };
 }

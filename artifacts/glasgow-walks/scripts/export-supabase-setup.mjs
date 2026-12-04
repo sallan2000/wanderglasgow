@@ -28,7 +28,7 @@ try {
   // Acquire the legacy walk lock first, before any other schema or Storage work.
   const setupSchema = schema.replace(/^begin;$/m, () => 'begin;\n' + walkAccess);
   const walks = await readFile(resolve('supabase/curated-walks.sql'), 'utf8');
-  const walkSchema = walkAccess + '\n' + walks;
+
   const startingAreas = await readFile(resolve('supabase/starting-areas.sql'), 'utf8');
   const walkValues = tours.map(t => `(${[t.id, t.title, t.subtitle, t.theme].map(quote).join(', ')}, ${quote(JSON.stringify(t.stops))}::jsonb, ${t.distanceKm}, ${t.minutes}, true)`).join(',\n');
   const walkSeed = `
@@ -66,7 +66,10 @@ $seed$;
   await writeFile(resolve('public/grant-admin.sql'), await readFile(resolve('supabase/grant-admin.sql'), 'utf8'));
   await writeFile(resolve('public/email-delivery-upgrade.sql'), await readFile(resolve('supabase/email-delivery.sql'), 'utf8'));
   await writeFile(resolve('public/categories-upgrade.sql'), 'begin;\n' + categories + "\ncommit;\nnotify pgrst, 'reload schema';\n");
-  await writeFile(resolve('public/curated-walks-upgrade.sql'), 'begin;\n' + categories + '\n' + walkSchema + walkSeed + "\ncommit;\nnotify pgrst, 'reload schema';\n");
+  // Installs both metadata and the shared-bucket policies on older installations.
+  await writeFile(resolve('public/category-images-upgrade.sql'), 'begin;\n' + walkAccess + '\n' + categories + '\n' + attractionImages + "\ncommit;\nnotify pgrst, 'reload schema';\n");
+  // Match setup and image upgrades: lock/preflight walks before categories.
+  await writeFile(resolve('public/curated-walks-upgrade.sql'), 'begin;\n' + walkAccess + '\n' + categories + '\n' + walks + walkSeed + "\ncommit;\nnotify pgrst, 'reload schema';\n");
   await writeFile(resolve('public/curated-walk-access-upgrade.sql'), 'begin;\n' + walkAccess + '\ncommit;\n');
   console.log(`Generated Supabase setup with ${attractions.length} real attractions and ${tours.length} curated walks. Re-running it preserves edits and deletions.`);
 } finally {

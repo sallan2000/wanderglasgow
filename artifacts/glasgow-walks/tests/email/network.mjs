@@ -29,9 +29,9 @@ window.turnstile = {
   remove(id) { const widget=widgets.get(id); if(widget)widget.container.replaceChildren(); widgets.delete(id); }
 };`;
 
-export async function isolateEmail(page) {
+export async function isolateEmail(page, origin = 'http://127.0.0.1:4185') {
   const state = { sends: [], securityLoads: 0, unexpected: [], errors: [], send: null, securityFails: false,
-    catalogue: null, walkingMatrix: null, routeDistanceOverride: null, routingRequests: [], mapRequests: [], failPrimaryMap: false, emptyPrimaryMap: false };
+    catalogue: null, categories: null, categoryPageCap: null, walkingMatrix: null, routeDistanceOverride: null, routingRequests: [], mapRequests: [], failPrimaryMap: false, emptyPrimaryMap: false };
   let tablePoints, distances;
   page.on('pageerror', error => state.errors.push(error.message));
   await page.addInitScript(() => {
@@ -43,18 +43,25 @@ export async function isolateEmail(page) {
     const u = new URL(route.request().url());
     if (u.hostname === '127.0.0.1') return route.continue();
     if (u.hostname === 'supabase.fixture.invalid') {
-      const cors = { 'Access-Control-Allow-Origin': 'http://127.0.0.1:4185', 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Content-Type': 'application/json' };
+      const cors = { 'Access-Control-Allow-Origin': origin, 'Access-Control-Allow-Headers': '*', 'Access-Control-Allow-Methods': 'GET, POST, OPTIONS', 'Content-Type': 'application/json' };
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
       if (u.pathname === '/functions/v1/send-walk-email') {
         state.sends.push(route.request().postDataJSON());
         if (state.send) return state.send(route, cors);
         return route.fulfill({ status: 200, headers: cors, body: '{"status":"accepted"}' });
       }
+      if (u.pathname.startsWith('/storage/v1/object/public/attraction-images/')) {
+        if (state.categoryImage) return state.categoryImage(route, u);
+        return route.fulfill({ status: 404, headers: cors, body: '' });
+      }
       const table = u.pathname.replace('/rest/v1/', '');
       if (table in tables) {
-        const rows = table === 'glasgow_attractions' && state.catalogue ? state.catalogue : tables[table];
+        if (table === 'glasgow_attraction_categories' && state.categoryImageSchemaMissing && u.searchParams.get('select')?.includes('image_key'))
+          return route.fulfill({ status: 400, headers: cors, body: JSON.stringify({ code: '42703', message: 'column image_key does not exist' }) });
+        const rows = table === 'glasgow_attractions' && state.catalogue ? state.catalogue
+          : table === 'glasgow_attraction_categories' && state.categories ? state.categories : tables[table];
         const offset = Number(u.searchParams.get('offset') ?? 0);
-        const limit = Number(u.searchParams.get('limit') ?? rows.length);
+        const limit = Math.min(Number(u.searchParams.get('limit') ?? rows.length), table === 'glasgow_attraction_categories' ? state.categoryPageCap ?? Infinity : Infinity);
         const pageRows = rows.slice(offset, offset + limit);
         const range = pageRows.length ? `${offset}-${offset + pageRows.length - 1}` : '*';
         return route.fulfill({ status: 200, headers: { ...cors, 'Access-Control-Expose-Headers': 'Content-Range',
@@ -78,7 +85,7 @@ export async function isolateEmail(page) {
       if (u.pathname.includes('/route/')) {
         const indices = points.map(point => tablePoints.findIndex(p => p[0] === point[0] && p[1] === point[1]));
         const distance = indices.slice(1).reduce((sum, index, i) => sum + distances[indices[i]][index], 0);
-        return route.fulfill({ json: { code: 'Ok', routes: [{
+        return route.fulfill({ json: { code: 'Ok', waypoints: points.map(location => ({ location })), routes: [{
           distance: state.routeDistanceOverride ?? distance, duration: 550, geometry: { type: 'LineString', coordinates: points },
         }] } });
       }

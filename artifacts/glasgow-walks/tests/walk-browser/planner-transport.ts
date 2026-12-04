@@ -40,6 +40,8 @@ export async function planAttractionWalk(
     distanceMeters: 850,
     durationSeconds: 720,
     geometry: { type: 'LineString', coordinates },
+    snapAssessment: { maxDistanceMeters: 0, distantIndices: [], unverifiedIndices: [] },
+    tableSnapWarning: null,
     excludedCount: 0,
   };
 }

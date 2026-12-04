@@ -172,10 +172,54 @@ $setup_categories$;
 create unique index if not exists glasgow_attraction_categories_name_unique
   on public.glasgow_attraction_categories (lower(name));
 
+-- Optional public category image metadata. The version is server-owned and
+-- changes for every image write, including a write that repeats the same values.
+select set_config('glasgow_walks.category_image_previous_lock_timeout', current_setting('lock_timeout'), true);
+set local lock_timeout = '5s';
+alter table public.glasgow_attraction_categories
+  add column if not exists image_key text,
+  add column if not exists image_alt text,
+  add column if not exists image_credit text,
+  add column if not exists image_version uuid not null default gen_random_uuid();
+do $category_image_constraints$
+begin
+  if not exists (select 1 from pg_constraint where conrelid = 'public.glasgow_attraction_categories'::regclass and conname = 'glasgow_categories_image_check') then
+    alter table public.glasgow_attraction_categories add constraint glasgow_categories_image_check check (
+      (image_key is null and image_alt is null and image_credit is null)
+      or (image_key is not null and image_alt is not null
+        and image_key ~ ('^categories/' || encode(sha256(convert_to(name, 'UTF8')), 'hex') || '/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$')
+        and char_length(image_alt) between 1 and 250
+        and (image_credit is null or char_length(image_credit) <= 500))
+    );
+  end if;
+end;
+$category_image_constraints$;
+create or replace function glasgow_walks_private.version_category_image()
+returns trigger language plpgsql set search_path = '' as $$
+begin
+  new.image_version := gen_random_uuid();
+  return new;
+end;
+$$;
+revoke all on function glasgow_walks_private.version_category_image() from public, anon, authenticated;
+drop trigger if exists version_category_image on public.glasgow_attraction_categories;
+create trigger version_category_image before insert or update of image_key, image_alt, image_credit, image_version
+  on public.glasgow_attraction_categories for each row execute function glasgow_walks_private.version_category_image();
+select set_config('lock_timeout', current_setting('glasgow_walks.category_image_previous_lock_timeout'), true);
+
 alter table public.glasgow_attraction_categories enable row level security;
 revoke all on public.glasgow_attraction_categories from public, anon, authenticated;
 grant select on public.glasgow_attraction_categories to anon, authenticated;
 grant insert on public.glasgow_attraction_categories to authenticated;
+grant update (image_key, image_alt, image_credit) on public.glasgow_attraction_categories to authenticated;
+drop policy if exists "Authorised administrators update category images" on public.glasgow_attraction_categories;
+create policy "Authorised administrators update category images" on public.glasgow_attraction_categories
+  for update to authenticated using ((select public.is_attraction_admin()))
+  with check ((select public.is_attraction_admin()));
+drop policy if exists "Category image update gate" on public.glasgow_attraction_categories;
+create policy "Category image update gate" on public.glasgow_attraction_categories as restrictive
+  for update to public using (case when current_user = 'authenticated' then (select public.is_attraction_admin()) else false end)
+  with check (case when current_user = 'authenticated' then (select public.is_attraction_admin()) else false end);
 
 drop policy if exists "Visitors read attraction categories" on public.glasgow_attraction_categories;
 create policy "Visitors read attraction categories" on public.glasgow_attraction_categories
@@ -552,32 +596,32 @@ $image_bucket_preflight$;
 -- permissive policies from granting writes to this bucket. Other buckets are untouched.
 drop policy if exists "Attraction admins insert images" on storage.objects;
 create policy "Attraction admins insert images" on storage.objects for insert to authenticated
-  with check (bucket_id = 'attraction-images' and name ~ '^attractions/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()));
+  with check (bucket_id = 'attraction-images' and name ~ '^(attractions|categories)/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()));
 drop policy if exists "Attraction admins update images" on storage.objects;
 create policy "Attraction admins update images" on storage.objects for update to authenticated
-  using (bucket_id = 'attraction-images' and name ~ '^attractions/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()))
-  with check (bucket_id = 'attraction-images' and name ~ '^attractions/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()));
+  using (bucket_id = 'attraction-images' and name ~ '^(attractions|categories)/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()))
+  with check (bucket_id = 'attraction-images' and name ~ '^(attractions|categories)/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()));
 drop policy if exists "Attraction admins delete images" on storage.objects;
 create policy "Attraction admins delete images" on storage.objects for delete to authenticated
-  using (bucket_id = 'attraction-images' and name ~ '^attractions/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()));
+  using (bucket_id = 'attraction-images' and name ~ '^(attractions|categories)/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()));
 
 drop policy if exists "Attraction images insert gate" on storage.objects;
 create policy "Attraction images insert gate" on storage.objects as restrictive for insert to public
   with check (case when bucket_id = 'attraction-images' then
-    case when current_user = 'authenticated' then name ~ '^attractions/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()) else false end
+    case when current_user = 'authenticated' then name ~ '^(attractions|categories)/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()) else false end
     else true end);
 drop policy if exists "Attraction images update gate" on storage.objects;
 create policy "Attraction images update gate" on storage.objects as restrictive for update to public
   using (case when bucket_id = 'attraction-images' then
-    case when current_user = 'authenticated' then name ~ '^attractions/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()) else false end
+    case when current_user = 'authenticated' then name ~ '^(attractions|categories)/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()) else false end
     else true end)
   with check (case when bucket_id = 'attraction-images' then
-    case when current_user = 'authenticated' then name ~ '^attractions/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()) else false end
+    case when current_user = 'authenticated' then name ~ '^(attractions|categories)/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()) else false end
     else true end);
 drop policy if exists "Attraction images delete gate" on storage.objects;
 create policy "Attraction images delete gate" on storage.objects as restrictive for delete to public
   using (case when bucket_id = 'attraction-images' then
-    case when current_user = 'authenticated' then name ~ '^attractions/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()) else false end
+    case when current_user = 'authenticated' then name ~ '^(attractions|categories)/[0-9a-f]{64}/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\.(jpg|png|webp)$' and (select public.is_attraction_admin()) else false end
     else true end);
 select set_config('lock_timeout', current_setting('glasgow_walks.image_previous_lock_timeout'), true);
 

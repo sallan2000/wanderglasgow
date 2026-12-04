@@ -1,0 +1,6 @@
+.category-photo { position: relative; margin: 1.5rem 0; overflow: hidden; background: #d9ddd5; color: #18281f; border-radius: 0.6rem; }
+.category-photo figure { margin: 0; position: relative; }
+.category-photo img { display: block; width: 100%; height: clamp(190px, 27vw, 340px); object-fit: cover; }
+.category-photo figcaption { display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; background: #18281f; color: white; padding: .55rem .8rem; font-size: .85rem; }
+.category-photo-fallback { min-height: 150px; display: grid; place-items: center; padding: 1rem; text-align: center; font-weight: 600; }
+.category-photo-pause { position: absolute; top: .75rem; right: .75rem; padding: .55rem .75rem; border: 1px solid white; border-radius: .3rem; background: #18281f; color: white; cursor: pointer; }

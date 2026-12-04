@@ -1,4 +1,3 @@
-import type { MouseEvent as ReactMouseEvent } from 'react';
 import { Navigation } from 'lucide-react';
 import {
   GOOGLE_MAPS_DESKTOP_MAX_WAYPOINTS,
@@ -7,7 +6,7 @@ import {
   buildGoogleMapsUrl,
   type NavigationPoint,
 } from './route-url';
-import { getPosition } from './browser-helpers';
+
 
 type Props = {
   points: NavigationPoint[];
@@ -48,6 +47,7 @@ export default function GoogleMapsNavigationLink({ points, testId }: Props) {
 
   return (
     <div className="google-maps-navigation">
+      {points.length >= 2 && <p>Google Maps calculates its own walking route between these stops; it may differ from the route shown here.</p>}
       {href ? (
         <a
           className="button-secondary navigation-button"
