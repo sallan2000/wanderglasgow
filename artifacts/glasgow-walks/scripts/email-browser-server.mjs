@@ -28,7 +28,7 @@ const server = await createServer({
   }, react(), tailwindcss()],
   esbuild: { target: 'es2022' },
   optimizeDeps: { entries: ['tests/email/index.html'], esbuildOptions: { target: 'es2022' } },
-  server: { host: '127.0.0.1', port: 4185, strictPort: true },
+  server: { host: '127.0.0.1', port: Number(process.env.PORT || 4185), strictPort: true },
 });
 await server.listen();
 for (const signal of ['SIGINT', 'SIGTERM']) process.on(signal, async () => { await server.close(); process.exit(0); });

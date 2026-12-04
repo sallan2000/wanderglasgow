@@ -7,7 +7,7 @@ import ts from 'typescript';
 
 const dir = await mkdtemp(join(tmpdir(), 'curated-walks-'));
 try {
-  for (const name of ['tours', 'walk-validation', 'walk-store', 'access-details']) {
+  for (const name of ['tours', 'walk-validation', 'walk-store', 'access-details', 'route-snap']) {
     const source = await readFile(resolve('src', `${name}.ts`), 'utf8');
     await writeFile(join(dir, `${name}.mjs`), ts.transpileModule(source, {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
@@ -31,6 +31,12 @@ try {
   const { tours } = await load('tours');
   const { state, CatalogueError } = await load('attraction-store');
   const store = await load('walk-store');
+  const { assessRouteSnap, snapWarning } = await load('route-snap');
+  const point = { lat: 0, lon: 0 };
+  assert.equal(snapWarning(assessRouteSnap([point], [{ location: [0, 0] }])), null);
+  assert.deepEqual(assessRouteSnap([point], [{ location: [0, 0.00044] }]).distantIndices, []);
+  assert.deepEqual(assessRouteSnap([point], [{ location: [0, 0.00046] }]).distantIndices, [0]);
+  assert.match(snapWarning(assessRouteSnap([point], [])), /Unable to verify/);
   const input = { ...tours[0], published: true };
   const valid = validateWalk(input);
   assert.equal(valid.stops[0].name, input.stops[0].name);
@@ -85,7 +91,15 @@ try {
       return Response.json({ code: 'Ok', routes: [{ distance: 2876, duration: 1842, geometry }] });
     };
     const metrics = await store.measureCuratedWalk(input.stops);
-    assert.deepEqual(metrics, { distanceKm: 2.876, minutes: 31, geometry });
+    assert.deepEqual(metrics, { distanceKm: 2.876, minutes: 31, geometry, snapAssessment: { maxDistanceMeters: null, distantIndices: [], unverifiedIndices: input.stops.map((_, i) => i) } });
+    const waypoints = input.stops.map(s => ({ location: [s.lon, s.lat] }));
+    waypoints[1].location[0] += .002;
+    globalThis.fetch = async () => Response.json({ code: 'Ok', waypoints, routes: [{ distance: 2876, duration: 1842, geometry }] });
+    assert.deepEqual((await store.measureCuratedWalk(input.stops)).snapAssessment.distantIndices, [1]);
+    waypoints[0].location = ['invalid', 0];
+    const partial = (await store.measureCuratedWalk(input.stops)).snapAssessment;
+    assert.deepEqual(partial.unverifiedIndices, [0]);
+    assert.deepEqual(partial.distantIndices, [1]);
     assert(requested.includes(input.stops.map(s => `${s.lon},${s.lat}`).join(';')), 'Route calculation preserves the chosen stop order');
     assert(requested.includes('overview=full&geometries=geojson'), 'Preview requests full walking-network geometry');
     for (const bad of [undefined, { type: 'Point', coordinates: [-4, 55] },

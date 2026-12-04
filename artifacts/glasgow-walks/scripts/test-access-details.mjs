@@ -26,7 +26,7 @@ globalThis.__accessClient = {
   },
 };
 try {
-  for (const name of ['tours', 'attractions', 'access-details', 'attraction-store', 'walk-planner', 'efficient-walk-order']) {
+  for (const name of ['tours', 'attractions', 'access-details', 'attraction-store', 'walk-planner', 'efficient-walk-order', 'route-snap']) {
     let source = await readFile(`src/${name}.ts`, 'utf8');
     if (name === 'attraction-store') source = source
       .replace("import { createClient } from '@supabase/supabase-js';", 'const createClient = () => globalThis.__accessClient;')

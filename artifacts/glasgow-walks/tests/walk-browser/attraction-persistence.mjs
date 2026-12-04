@@ -52,7 +52,7 @@ try {
   globalThis.walkPersistenceClient = createClient('http://fixture.invalid', 'test-only-key', {
     global: { fetch: transport }, auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
   });
-  for (const name of ['tours', 'walk-validation', 'walk-store', 'access-details']) {
+  for (const name of ['tours', 'walk-validation', 'walk-store', 'access-details', 'route-snap']) {
     const source = await readFile(resolve('src', `${name}.ts`), 'utf8');
     const output = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext } }).outputText;
     await writeFile(join(dir, `${name}.mjs`), output.replace(/from '(\.\/[^']+)'/g, "from '$1.mjs'"));

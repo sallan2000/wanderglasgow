@@ -26,8 +26,8 @@ test('curated walk retains ordered stops and directions when the map fails, with
   const dialog = page.getByTestId('dialog-tour-fixture-curated');
   await expect(page.getByTestId('status-tour-map-error')).toBeVisible();
   await expect(dialog.locator('article h4')).toHaveText(['Fixture first sight', 'Fixture second sight']);
-  await expectDirections(page.getByTestId('button-open-itinerary-navigation'), 'Fixture first sight', 'Fixture second sight');
-  await expectDirections(page.getByTestId('button-open-tour-navigation'), 'Fixture first sight', 'Fixture second sight');
+  await expectDirections(page.getByTestId('button-open-itinerary-navigation'), '55.864200,-4.251800', '55.865100,-4.256000');
+  await expectDirections(page.getByTestId('button-open-tour-navigation'), '55.864200,-4.251800', '55.865100,-4.256000');
   await expect(dialog.getByTestId('button-email-walk')).toBeVisible();
   await expectNoExportControls(dialog);
   expect(state.mapRequests).toEqual([]);
@@ -55,7 +55,7 @@ test('planned walk retains ordered escaped stops, access details and directions 
   await expect(result.locator('article.plan-stop h4')).toHaveText(['<script>alert(1)</script>', 'Last sight']);
   await expect(result).toContainText('Owner note');
   await expect(result.locator('script,img,iframe')).toHaveCount(0);
-  await expectDirections(page.getByTestId('button-open-itinerary-navigation'), '55.862500,-4.249000', 'Last sight');
+  await expectDirections(page.getByTestId('button-open-itinerary-navigation'), '55.862500,-4.249000', '55.865100,-4.256000');
   await expect(result.getByTestId('button-email-walk')).toBeVisible();
   await expectNoExportControls(result);
   expect(state.mapRequests).toEqual([]);
@@ -72,7 +72,7 @@ test('mobile directions are keyboard-focusable and walk details do not overflow'
   const link = page.getByTestId('button-open-itinerary-navigation');
   await link.focus();
   await expect(link).toBeFocused();
-  await expectDirections(link, 'Fixture first sight', 'Fixture second sight');
+  await expectDirections(link, '55.864200,-4.251800', '55.865100,-4.256000');
   await expectNoExportControls(dialog);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);

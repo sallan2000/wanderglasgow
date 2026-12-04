@@ -16,10 +16,13 @@ export type ManagedAttraction = {
   published: boolean;
 };
 
+const sources: { deferred: boolean; requests: { resolve: (rows: ManagedAttraction[]) => void; reject: (error: Error) => void }[] } = { deferred: false, requests: [] };
+Object.assign(window, { walkSourcesFixture: sources });
+
 export function listAttractionCategories() {
   return Promise.resolve(['History', 'Museums']);
 }
 
 export function listManagedAttractions(): Promise<ManagedAttraction[]> {
-  return Promise.resolve([]);
+  return sources.deferred ? new Promise((resolve, reject) => sources.requests.push({ resolve, reject })) : Promise.resolve([]);
 }

@@ -23,7 +23,7 @@ globalThis.__paginationClient = createClient('https://example.invalid', 'fixture
   } },
 });
 try {
-  for (const name of ['attractions', 'tours', 'access-details', 'walk-validation', 'attraction-store', 'walk-store', 'starting-area-store']) {
+  for (const name of ['attractions', 'tours', 'access-details', 'walk-validation', 'attraction-store', 'walk-store', 'starting-area-store', 'route-snap']) {
     let source = await readFile(`src/${name}.ts`, 'utf8');
     if (name === 'attraction-store') source = source
       .replace("import { createClient } from '@supabase/supabase-js';", 'const createClient = () => globalThis.__paginationClient;')

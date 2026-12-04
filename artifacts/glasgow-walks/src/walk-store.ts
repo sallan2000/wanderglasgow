@@ -1,6 +1,7 @@
 import { supabase, CatalogueError } from './attraction-store';
 import { tours, type Stop, type Tour } from './tours';
 import { validateWalk, type ManagedWalk, type WalkInput } from './walk-validation';
+import { assessRouteSnap, type SnapAssessment } from './route-snap';
 export type { ManagedWalk, WalkInput } from './walk-validation';
 
 type Row = { id: string; title: string; subtitle: string; theme: string; stops: Stop[];
@@ -87,7 +88,7 @@ export async function deleteWalk(existing: ManagedWalk): Promise<void> {
   if (!data?.length) throw new CatalogueError('This walk changed or you no longer have permission. Refresh before deleting again.');
 }
 export type WalkGeometry = { type: 'LineString'; coordinates: [number, number][] };
-export type WalkMeasurement = { distanceKm: number; minutes: number; geometry: WalkGeometry };
+export type WalkMeasurement = { distanceKm: number; minutes: number; geometry: WalkGeometry; snapAssessment: SnapAssessment };
 
 export async function measureCuratedWalk(stops: Stop[], signal?: AbortSignal): Promise<WalkMeasurement> {
   if (stops.length < 2 || stops.length > 30) throw new CatalogueError('Choose 2–30 ordered stops before calculating a route.');
@@ -110,7 +111,7 @@ export async function measureCuratedWalk(stops: Stop[], signal?: AbortSignal): P
       route.geometry.coordinates.some((p: unknown) => !Array.isArray(p) || p.length !== 2 ||
         !Number.isFinite(p[0]) || !Number.isFinite(p[1]) || Math.abs(p[0]) > 180 || Math.abs(p[1]) > 90))
       throw new Error('No valid walking route');
-    return { distanceKm: Math.round(route.distance) / 1000, minutes: Math.ceil(route.duration / 60), geometry: route.geometry };
+    return { distanceKm: Math.round(route.distance) / 1000, minutes: Math.ceil(route.duration / 60), geometry: route.geometry, snapAssessment: assessRouteSnap(stops, result.waypoints) };
   } catch {
     if (signal?.aborted) throw new DOMException('Cancelled.', 'AbortError');
     throw new CatalogueError('The walking service could not calculate this stop order. Try again; no straight-line estimate has been substituted.');

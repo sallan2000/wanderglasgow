@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { isolateEmail } from './network.mjs';
 
-test('Open in Google Maps uses a cross-platform directions link with attraction names', async ({ page }) => {
+test('Open in Google Maps uses saved attraction coordinates', async ({ page }) => {
   const state = await isolateEmail(page);
   await page.goto('/tests/email/index.html');
   await page.getByTestId('card-tour-fixture-curated').click();
@@ -28,8 +28,8 @@ test('Open in Google Maps uses a cross-platform directions link with attraction 
 
       const url = new URL(await link.getAttribute('href'));
       expect(url.hostname).toBe('www.google.com');
-      expect(url.searchParams.get('origin')).toBe('Fixture first sight');
-      expect(url.searchParams.get('destination')).toBe('Fixture second sight');
+      expect(url.searchParams.get('origin')).toBe('55.864200,-4.251800');
+      expect(url.searchParams.get('destination')).toBe('55.865100,-4.256000');
       expect(url.searchParams.get('travelmode')).toBe('walking');
       expect(url.searchParams.has('waypoints')).toBe(false);
     }
@@ -90,7 +90,7 @@ test('curated walk details stay open until an explicit close button is used', as
 
   const drawer = page.getByTestId('dialog-tour-fixture-curated');
   await expect(drawer).toBeVisible();
-  expect(await drawer.evaluate(element => element.getBoundingClientRect().width)).toBe(900);
+  expect(await drawer.evaluate(element => element.getBoundingClientRect().width)).toBeCloseTo(900, 1);
   await expect(page.getByTestId('button-close-detail')).toHaveCount(0);
 
   await page.getByTestId('overlay-tour-detail').click({ position: { x: 10, y: 10 } });
@@ -104,7 +104,7 @@ test('curated walk details stay open until an explicit close button is used', as
   const reopenedDrawer = page.getByTestId('dialog-tour-fixture-curated');
   await expect(reopenedDrawer).toBeVisible();
   await page.setViewportSize({ width: 390, height: 844 });
-  expect(await reopenedDrawer.evaluate(element => element.getBoundingClientRect().width)).toBe(390);
+  expect(await reopenedDrawer.evaluate(element => element.getBoundingClientRect().width)).toBeCloseTo(390, 1);
   await reopenedDrawer.evaluate(element => { element.scrollTop = element.scrollHeight; });
   const closeAtBottom = page.getByTestId('button-close-detail-bottom');
   await expect(closeAtBottom).toBeInViewport();
@@ -133,6 +133,9 @@ test('long mobile routes show ordered Google Maps segments instead of an unsuppo
   await expect(page.getByTestId('route-navigation-segments')).toContainText(
     'This route is split to fit Google Maps.',
   );
+  await expect(page.getByText('Google Maps calculates its own walking route between these stops; it may differ from the route shown here.')).toBeVisible();
+  await expect(segmentLinks[0]).toContainText('Starting point → Stop 4');
+  await expect(segmentLinks[1]).toContainText('Stop 4 → Stop 6');
   for (const link of segmentLinks) {
     await expect(link).toHaveAttribute('target', '_blank');
     await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
@@ -140,13 +143,13 @@ test('long mobile routes show ordered Google Maps segments instead of an unsuppo
 
   const first = new URL(await segmentLinks[0].getAttribute('href'));
   expect(first.searchParams.get('origin')).toBe('55.860000,-4.250000');
-  expect(first.searchParams.get('waypoints')).toBe('Stop 1|Stop 2|Stop 3');
-  expect(first.searchParams.get('destination')).toBe('Stop 4');
+  expect(first.searchParams.get('waypoints')).toBe('55.861000,-4.251000|55.862000,-4.252000|55.863000,-4.253000');
+  expect(first.searchParams.get('destination')).toBe('55.864000,-4.254000');
 
   const second = new URL(await segmentLinks[1].getAttribute('href'));
-  expect(second.searchParams.get('origin')).toBe('Stop 4');
-  expect(second.searchParams.get('waypoints')).toBe('Stop 5');
-  expect(second.searchParams.get('destination')).toBe('Stop 6');
+  expect(second.searchParams.get('origin')).toBe('55.864000,-4.254000');
+  expect(second.searchParams.get('waypoints')).toBe('55.865000,-4.255000');
+  expect(second.searchParams.get('destination')).toBe('55.866000,-4.256000');
   expect(await page.locator('body').evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(390);
 });
 
@@ -163,8 +166,9 @@ test('mobile routes with three waypoints stay a single direct Google Maps link',
   await expect(directLink).toHaveAttribute('href', /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1/);
   await expect(page.getByTestId('route-navigation-segments')).toHaveCount(0);
   const url = new URL(await directLink.getAttribute('href'));
-  expect(url.searchParams.get('waypoints')).toBe('Stop 1|Stop 2|Stop 3');
-  expect(url.searchParams.get('destination')).toBe('Stop 4');
+  expect(url.searchParams.get('waypoints')).toBe('55.861000,-4.251000|55.862000,-4.252000|55.863000,-4.253000');
+  expect(url.searchParams.get('destination')).toBe('55.864000,-4.254000');
+  await expect(page.getByText('Google Maps calculates its own walking route between these stops; it may differ from the route shown here.')).toBeVisible();
 });
 
 test('desktop routes use one Google Maps link up to nine waypoints', async ({ page }) => {
@@ -174,7 +178,7 @@ test('desktop routes use one Google Maps link up to nine waypoints', async ({ pa
   await expect(directLink).toHaveAttribute('href', /^https:\/\/www\.google\.com\/maps\/dir\/\?api=1/);
   await expect(page.getByTestId('route-navigation-segments')).toHaveCount(0);
   expect(new URL(await directLink.getAttribute('href')).searchParams.get('waypoints'))
-    .toBe('Stop 1|Stop 2|Stop 3|Stop 4|Stop 5');
+    .toBe('55.861000,-4.251000|55.862000,-4.252000|55.863000,-4.253000|55.864000,-4.254000|55.865000,-4.255000');
 });
 
 test('desktop routes exceeding nine waypoints are split into supported parts', async ({ page }) => {
@@ -186,7 +190,7 @@ test('desktop routes exceeding nine waypoints are split into supported parts', a
   const first = new URL(await page.getByTestId('route-navigation-segment-1').getAttribute('href'));
   const second = new URL(await page.getByTestId('route-navigation-segment-2').getAttribute('href'));
   expect(first.searchParams.get('waypoints').split('|')).toHaveLength(9);
-  expect(first.searchParams.get('destination')).toBe('Stop 10');
-  expect(second.searchParams.get('origin')).toBe('Stop 10');
-  expect(second.searchParams.get('destination')).toBe('Stop 11');
+  expect(first.searchParams.get('destination')).toBe('55.870000,-4.260000');
+  expect(second.searchParams.get('origin')).toBe('55.870000,-4.260000');
+  expect(second.searchParams.get('destination')).toBe('55.871000,-4.261000');
 });

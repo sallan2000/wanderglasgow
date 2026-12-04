@@ -8,9 +8,9 @@ import { DEFAULT_CATEGORIES } from './tours';
 import { attractionCategories } from './attractions';
 
 type Editing = { item?: ManagedAttraction; key: number } | null;
-type Props = { onSignOut: () => void; onStartingAreaState: (dirty: boolean, locked: boolean) => void; userId?: string; onAttractionState?: (dirty: boolean, locked: boolean) => void };
+type Props = { onSignOut: () => void; onStartingAreaState: (dirty: boolean, locked: boolean) => void; userId?: string; onAttractionState?: (dirty: boolean, locked: boolean) => void; onCategoryPhotoState?: (dirty: boolean, locked: boolean) => void };
 
-export default function AdminManager({ onSignOut, onStartingAreaState, userId, onAttractionState }: Props) {
+export default function AdminManager({ onSignOut, onStartingAreaState, userId, onAttractionState, onCategoryPhotoState }: Props) {
   void onSignOut;
   const [items, setItems] = useState<ManagedAttraction[]>([]);
   const [loading, setLoading] = useState(true);
@@ -39,6 +39,10 @@ export default function AdminManager({ onSignOut, onStartingAreaState, userId, o
   const [startOpen, setStartOpen] = useState(false);
   const startDirtyRef = useRef(false);
   const startBusyRef = useRef(false);
+  const photoStateRef = useRef({ dirty: false, locked: false });
+  const onPhotoState = useCallback((dirty: boolean, locked: boolean) => {
+    photoStateRef.current = { dirty, locked }; onCategoryPhotoState?.(dirty, locked);
+  }, [onCategoryPhotoState]);
   const onStartDirty = useCallback((value: boolean) => { startDirtyRef.current = value; }, []);
   const onStartNavigationState = useCallback((isDirty: boolean, locked: boolean) => {
     startDirtyRef.current = isDirty; startBusyRef.current = locked;
@@ -114,7 +118,7 @@ export default function AdminManager({ onSignOut, onStartingAreaState, userId, o
 
   useEffect(() => {
     const h = (e: BeforeUnloadEvent) => {
-      if (dirtyRef.current || editorBusyRef.current || delBusyRef.current || startDirtyRef.current || startBusyRef.current) {
+      if (dirtyRef.current || editorBusyRef.current || delBusyRef.current || startDirtyRef.current || startBusyRef.current || photoStateRef.current.dirty || photoStateRef.current.locked) {
         e.preventDefault(); e.returnValue = '';
       }
     };
@@ -182,6 +186,8 @@ export default function AdminManager({ onSignOut, onStartingAreaState, userId, o
         <div className="adm-acts">
           <button className="adm-btn" onClick={() => { void load(); void loadCategories(); }} disabled={loading} data-testid="button-refresh"><RefreshCw size={15} /> Refresh</button>
           <button className="adm-btn" aria-expanded={categoriesOpen} aria-controls="admin-categories" onClick={() => {
+            if (categoriesOpen && photoStateRef.current.locked) return;
+            if (categoriesOpen && photoStateRef.current.dirty && !window.confirm('Discard this photo draft and close category management?')) return;
             setCategoriesOpen(!categoriesOpen);
             if (!categoriesOpen) void loadCategories();
           }} data-testid="button-manage-categories"><Tags size={15} /> Manage categories</button>
@@ -189,9 +195,9 @@ export default function AdminManager({ onSignOut, onStartingAreaState, userId, o
           <button className="adm-btn pri" onClick={() => open()} data-testid="button-add-attraction"><Plus size={15} /> Add attraction</button>
         </div>
       </div>
-      {categoriesOpen && <AdminCategories categories={categories} loading={categoriesLoading} error={categoryError}
+      {categoriesOpen && <AdminCategories categories={categories} userId={userId} loading={categoriesLoading} error={categoryError}
         needsSetup={categoryNeedsSetup} onAdded={categoryAdded} onRemoved={categoryRemoved}
-        onRefresh={() => void loadCategories()} onClose={() => setCategoriesOpen(false)} />}
+        onRefresh={() => void loadCategories()} onClose={() => setCategoriesOpen(false)} onPhotoState={onPhotoState} />}
       {startOpen && <AdminStartingAreas onClose={() => setStartOpen(false)} onDirty={onStartDirty} onNavigationState={onStartNavigationState} />}
       <div className="adm-tools adm-attraction-filters">
         <input className="adm-in" type="search" placeholder="Search by name or address" aria-label="Search attractions" value={q} onChange={(e) => setQ(e.target.value)} data-testid="input-search" />

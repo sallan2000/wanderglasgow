@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { LocateFixed, Navigation } from 'lucide-react';
-import { loadLeaflet, getPosition } from './browser-helpers';
+import { loadLeaflet, getPositionWithAccuracy } from './browser-helpers';
+import { GpsAccuracyWarning } from './GpsAccuracyWarning';
 import { MapTileNotice, useMapTiles } from './map-tiles';
 import { planAttractionWalk, WalkPlanningError, SEARCH_RADII_KM, defaultWalkLimitKm, type PlannedWalk, type PlannerOptions } from './walk-planner';
 import type { Theme } from './tours';
@@ -16,6 +17,7 @@ import { plannedEmailWalk } from './walk-email';
 import ItineraryActions from './ItineraryActions';
 import { plannedItinerary } from './itinerary-snapshot';
 import { getRecoveryActions, type RecoveryAction } from './planner-recovery';
+import { snapWarning } from './route-snap';
 import AttractionImage, { useCatalogueImages } from './AttractionImage';
 
 type Mode = 'theme' | 'nearby';
@@ -45,6 +47,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
   const [walkPlanningError, setWalkPlanningError] = useState<WalkPlanningError | null>(null);
   const [catalogueNotice, setCatalogueNotice] = useState('');
   const [plan, setPlan] = useState<PlannedWalk | null>(null);
+  const [gpsReading, setGpsReading] = useState<{ accuracy: number | null } | null>(null);
   const refreshedImages = useCatalogueImages(plan);
   const [mapStatus, setMapStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [mapFailure, setMapFailure] = useState<'library' | 'construction'>('library');
@@ -58,6 +61,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
     run.current++;
     abort.current?.abort();
     abort.current = null;
+    setGpsReading(null);
     setStatus('idle'); setError(''); setWalkPlanningError(null); setCatalogueNotice(''); setPlan(null); setMapStatus('loading');
   };
   useEffect(() => () => { run.current++; abort.current?.abort(); }, []);
@@ -91,8 +95,10 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
       let origin: Position;
       if (chosenStart === 'gps') {
         setStatus('locating');
-        origin = await getPosition();
+        const position = await getPositionWithAccuracy();
         if (id !== run.current) return;
+        setGpsReading({ accuracy: position.accuracy });
+        origin = { lat: position.lat, lon: position.lon };
       } else {
         setStatus('planning');
         // Re-read before routing: removed or repositioned areas must not use stale coordinates.
@@ -294,6 +300,11 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
       )}
 
       <div aria-live="polite">
+        {gpsReading && <GpsAccuracyWarning accuracy={gpsReading.accuracy} onRetry={retry} onChooseFixedStart={() => {
+          cancel();
+          if (!startingAreas.loading && !startingAreas.error && startingAreas.areas.length) setStart(startingAreas.areas[0].id);
+          document.getElementById('planner-start-label')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }} />}
         {catalogueNotice && <p className="planner-msg" role="status" data-testid="status-catalogue-notice">{catalogueNotice}</p>}
         {busy && <div className="planner-msg loading" data-testid="status-planner-loading">{status === 'locating' ? 'Waiting for your location permission…' : 'Comparing matching sights and finding the shortest stop order. The public walking service is rate limited, so this can take a few seconds.'}</div>}
         {status === 'error' && (
@@ -348,7 +359,9 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
                 <ul>{plan.nearby.filter((n) => !n.included).map((n) => <li key={n.id}>{n.name}, {fmtKm(n.walkingDistanceMeters)} from start on foot</li>)}</ul>
               </div>
             )}
-            <p className="planner-note" data-testid="text-plan-disclaimer">This is the shortest stop order using the walking service’s current distances, for as many stops as fit your settings. There is no forced return to the start. Dead ends and access routes can still require retracing; the walking service’s paths are not guaranteed to be the shortest possible streets. Check opening hours and access locally.</p>
+            {snapWarning(plan.snapAssessment) && <p className="planner-msg" role="alert" data-testid="warning-plan-snap">{snapWarning(plan.snapAssessment)}</p>}
+            {plan.tableSnapWarning && <p className="planner-msg" role="alert" data-testid="warning-plan-table-snap">{plan.tableSnapWarning}</p>}
+            <p className="planner-note" data-testid="text-plan-disclaimer">This is the shortest stop order using the walking service’s current distances, for as many stops as fit your settings. There is no forced return to the start. Gaps from requested locations to the network are not included in the distance or checked for walkability. Dead ends and access routes can still require retracing; the walking service’s paths are not guaranteed to be the shortest possible streets. Check opening hours and access locally.</p>
           </div>
           <div>
             {mapStatus === 'loading' && <p className="planner-note" role="status" data-testid="status-plan-map-loading">Loading the interactive map…</p>}

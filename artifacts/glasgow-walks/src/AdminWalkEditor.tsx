@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { ArrowDown, ArrowUp, Eye, Plus, Ruler, Save, Send, Trash2, X } from 'lucide-react';
 import { saveWalk, measureCuratedWalk, type ManagedWalk, type WalkGeometry } from './walk-store';
+import { snapWarning, type SnapAssessment } from './route-snap';
 import AdminWalkMap from './AdminWalkMap';
 import { CatalogueError, type ManagedAttraction } from './attraction-store';
 import type { Stop } from './tours';
@@ -63,6 +64,9 @@ export default function AdminWalkEditor({ walk, categories, attractions, attract
   const [stops, setStops] = useState<Row[]>(() => init.stops.map(s => ({ ...s, uid: ++uid.current })));
   const [metrics, setMetrics] = useState({ km: walk?.distanceKm ?? 0, min: walk?.minutes ?? 0 });
   const [metricsOk, setMetricsOk] = useState(!!walk && walk.stops.length >= 2 && walk.minutes > 0 && walk.distanceKm > 0);
+  // Snap evidence is not persisted with saved measurements.
+  const [snapAssessment, setSnapAssessment] = useState<SnapAssessment | null>(null);
+  const [snapReviewed, setSnapReviewed] = useState(false);
   const [measuring, setMeasuring] = useState(false);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
@@ -103,6 +107,7 @@ export default function AdminWalkEditor({ walk, categories, attractions, attract
   const invalidate = () => {
     ctrl.current?.abort(); measureSeq.current++; setMeasuring(false);
     setMetrics({ km: 0, min: 0 }); setMetricsOk(false);
+    setSnapAssessment(null); setSnapReviewed(false);
     setRoute(null); setRouteError('');
   };
   // Guard coordinate changes as well as add/remove/reorder actions.
@@ -120,25 +125,34 @@ export default function AdminWalkEditor({ walk, categories, attractions, attract
   };
   const move = (i: number, d: number) => changeStops(s => { const n = [...s]; const j = i + d; if (j < 0 || j >= n.length) return s; [n[i], n[j]] = [n[j], n[i]]; return n; });
   const remove = (i: number) => changeStops(s => s.filter((_, k) => k !== i));
+  const updateLocation = (id: number) => {
+    if (attractionsLoading || attractionsError) return;
+    const stop = stops.find(s => s.uid === id);
+    const attraction = stop && attractions.find(a => a.id === stop.attractionId);
+    if (!stop || !attraction || (stop.lat === attraction.lat && stop.lon === attraction.lon)) return;
+    changeStops(rows => rows.map(row => row.uid === id ? { ...row, lat: attraction.lat, lon: attraction.lon } : row));
+  };
   const setStory = (id: number, story: string) => setStops(s => s.map(r => r.uid === id ? { ...r, story } : r));
-  const setLink = (id: number, attractionId: string) => setStops(rows => rows.map(r => {
+  const setLink = (id: number, attractionId: string) => { setSnapReviewed(false); setStops(rows => rows.map(r => {
     if (r.uid !== id) return r;
     if (attractionId && attractions.some(a => a.id === attractionId)) return { ...r, attractionId };
     if (!attractionId) { const { attractionId: _old, ...unlinked } = r; return unlinked; }
     return r;
-  }));
+  })); };
 
   const plain = (): Stop[] => stops.map(({ uid: _u, ...s }) => s);
-  const measure = async (): Promise<{ distanceKm: number; minutes: number } | null> => {
+  const measure = async () => {
     ctrl.current?.abort();
     const c = new AbortController(); ctrl.current = c;
     const n = ++measureSeq.current;
     const key = routeKey;
     setMeasuring(true); setErr(''); setRouteError('');
+    setSnapReviewed(false);
     try {
       const r = await measureCuratedWalk(plain(), c.signal);
       if (!mounted.current || c.signal.aborted || n !== measureSeq.current || key !== currentRouteKey.current) return null;
       setMetrics({ km: r.distanceKm, min: r.minutes }); setMetricsOk(true);
+      setSnapAssessment(r.snapAssessment);
       setRoute({ key, geometry: r.geometry });
       return r;
     } catch (e) {
@@ -176,7 +190,15 @@ export default function AdminWalkEditor({ walk, categories, attractions, attract
       if (publish && !metricsOk) {
         const r = await measure();
         if (!r) { if (mounted.current) setErr(e => e || 'Publishing needs a successful walking measurement. Try again.'); return; }
+        if (snapWarning(r.snapAssessment)) {
+          setErr('Review and acknowledge the route-snap warning before publishing.');
+          return;
+        }
         km = r.distanceKm; min = r.minutes;
+      }
+      if (publish && metricsOk && (!snapAssessment || snapWarning(snapAssessment)) && !snapReviewed) {
+        setErr('Review and acknowledge the route-snap warning before publishing.');
+        return;
       }
       if (!metricsOk && !publish) { km = 0; min = 0; }
       const saved = await saveWalk({ title: title.trim(), subtitle: subtitle.trim(), theme, distanceKm: km, minutes: min, stops: plain().map(s => ({ ...s, story: s.story.trim() })), published: publish }, walk);
@@ -193,6 +215,10 @@ export default function AdminWalkEditor({ walk, categories, attractions, attract
   }, [attractions, q]);
   const locked = busy;
   const hasPublished = attractions.some(a => a.published);
+  const snapMessage = metricsOk && !measuring
+    ? snapAssessment ? snapWarning(snapAssessment)
+      : 'Unable to verify how closely the walking service matched the saved locations. Measure the walk to check. The route covers the walking network only; gaps to the requested locations are not checked for walkability or included in the distance and time. Check access locally.'
+    : null;
 
   return (
     <div className="adm-ov" onMouseDown={e => { if (e.target === e.currentTarget) requestClose(); }} data-testid="walk-overlay-editor">
@@ -202,7 +228,7 @@ export default function AdminWalkEditor({ walk, categories, attractions, attract
           <button type="button" className="adm-ibtn" onClick={requestClose} disabled={busy} aria-label="Close editor" data-testid="walk-button-close"><X size={18} /></button>
         </div>
         <h2 id="walk-ed-t" style={{ font: '600 clamp(30px,5vw,44px)/1 var(--app-font-serif)', letterSpacing: '-.05em', margin: 0 }}>{walk ? walk.title : 'Compose a walk'}</h2>
-        <form className="adm-form" noValidate onSubmit={e => { e.preventDefault(); void submit(false); }} data-testid="walk-form">
+        <form className="adm-form" noValidate onChangeCapture={e => { if ((e.target as HTMLElement).id !== 'walk-snap-reviewed') setSnapReviewed(false); }} onSubmit={e => { e.preventDefault(); void submit(false); }} data-testid="walk-form">
           <fieldset className="adm-fieldset adm-form" disabled={locked} style={{ marginTop: 0 }}>
             <div><label className="adm-lab" htmlFor="walk-title">Title</label>
               <input id="walk-title" className={`adm-in${show('title') ? ' bad' : ''}`} value={title} maxLength={200} onChange={e => setTitle(e.target.value)} data-testid="walk-input-title" />
@@ -214,7 +240,7 @@ export default function AdminWalkEditor({ walk, categories, attractions, attract
             <div><span className="adm-lab" id="walk-cat">Category</span>
               {categories.length === 0 ? <div className="adm-msg err" role="alert" data-testid="walk-status-no-categories">No categories are available, so a walk cannot be created yet. <button type="button" className="adm-btn link" onClick={onReloadSources} data-testid="walk-button-retry-categories">Reload categories</button></div> : (
                 <div className="adm-themes" role="radiogroup" aria-labelledby="walk-cat">
-                  {categories.map(c => <button key={c} type="button" role="radio" aria-checked={theme === c} className="adm-theme" onClick={() => setTheme(c)} data-testid={`walk-radio-category-${c.toLowerCase().replace(/\s+/g, '-')}`}>{c}</button>)}
+                  {categories.map(c => <button key={c} type="button" role="radio" aria-checked={theme === c} className="adm-theme" onClick={() => { setTheme(c); setSnapReviewed(false); }} data-testid={`walk-radio-category-${c.toLowerCase().replace(/\s+/g, '-')}`}>{c}</button>)}
                 </div>)}
               {theme && !categories.includes(theme) && <p className="adm-hint">The saved category "{theme}" no longer exists. Choose another.</p>}
               {show('theme') && <p className="adm-err">{live.theme}</p>}</div>
@@ -224,7 +250,7 @@ export default function AdminWalkEditor({ walk, categories, attractions, attract
               <p className="adm-hint" style={{ marginTop: 0 }}>Stops are copied from published attractions as snapshots. Later edits or deletions of an attraction never rewrite this walk; edit the stories here instead.</p>
               <input className="adm-in" type="search" style={{ marginTop: 10 }} placeholder="Search published attractions" aria-label="Search published attractions" value={q} onChange={e => setQ(e.target.value)} data-testid="walk-input-attraction-search" />
               {attractionsError ? <div className="adm-msg err" role="alert" style={{ marginTop: 8 }} data-testid="walk-status-attractions-error">{attractionsError} <button type="button" className="adm-btn link" onClick={onReloadSources} data-testid="walk-button-retry-attractions">Try again</button></div>
-                : attractionsLoading && !attractions.length ? <div className="adm-skel" data-testid="walk-status-attractions-loading" />
+                : attractionsLoading ? <div className="adm-skel" data-testid="walk-status-attractions-loading" />
                 : !hasPublished ? <div className="adm-msg" style={{ marginTop: 8 }} data-testid="walk-status-no-attractions">No published attractions exist yet. Publish some attractions, then refresh. <button type="button" className="adm-btn link" onClick={onReloadSources}>Refresh</button></div>
                 : (
                   <div className="walk-pick" data-testid="walk-list-attraction-results">
@@ -247,6 +273,8 @@ export default function AdminWalkEditor({ walk, categories, attractions, attract
               <ol className="walk-stops" data-testid="walk-list-stops">
                 {stops.map((s, i) => {
                   const linked = attractions.find(a => a.id === s.attractionId);
+                  const catalogueAvailable = !attractionsLoading && !attractionsError;
+                  const locationChanged = catalogueAvailable && linked && (s.lat !== linked.lat || s.lon !== linked.lon);
                   const suggestions = attractions.filter(a => stopKey(a) === stopKey(s));
                   const suggestion = !attractionsLoading && !attractionsError && !s.attractionId && suggestions.length === 1 ? suggestions[0] : undefined;
                   return (
@@ -260,8 +288,13 @@ export default function AdminWalkEditor({ walk, categories, attractions, attract
                       </div>
                     </div>
                     <p className="adm-hint" data-testid={`walk-link-status-${i}`}>
-                      {!s.attractionId ? 'Not linked to an attraction.' : linked ? `Linked to ${linked.name} (${linked.id}).` : attractionsLoading || attractionsError ? `Linked attraction ${s.attractionId} (catalogue unavailable).` : `Linked attraction ${s.attractionId} is missing from the catalogue.`}
+                      {!s.attractionId ? 'Not linked to an attraction.' : !catalogueAvailable ? `Linked attraction ${s.attractionId} (catalogue unavailable; location cannot be checked).` : linked ? `Linked to ${linked.name} (${linked.id})${linked.published ? '' : ' — unpublished'}.` : `Linked attraction ${s.attractionId} is missing from the catalogue.`}
                     </p>
+                    {locationChanged && <div className="adm-msg" data-testid={`walk-location-warning-${i}`}>
+                      <p>Linked attraction location differs{linked.published ? '' : ' (attraction is unpublished)'}. Walk snapshot: {s.lat}, {s.lon}. Catalogue: {linked.lat}, {linked.lon}. The walk remains unchanged unless you update it.</p>
+                      <button type="button" className="adm-btn" onClick={() => updateLocation(s.uid)} data-testid={`walk-button-update-location-${i}`}>Update location</button>
+                      <p>Updating coordinates keeps the story and other snapshot details, and requires a new walking measurement before publishing.</p>
+                    </div>}
                     {suggestion && <p className="adm-hint" data-testid={`walk-link-suggestion-${i}`}>Possible match: {suggestion.name} ({suggestion.id}). Select it below to link; nothing is linked automatically.</p>}
                     <label className="adm-lab" htmlFor={`walk-link-${s.uid}`}>Attraction link</label>
                     <select id={`walk-link-${s.uid}`} className="adm-in" value={s.attractionId ?? ''} onChange={e => setLink(s.uid, e.target.value)} disabled={attractionsLoading || !!attractionsError} data-testid={`walk-select-link-${i}`}>
@@ -283,6 +316,7 @@ export default function AdminWalkEditor({ walk, categories, attractions, attract
               <span className="adm-sub" aria-live="polite">{metricsOk ? `${metrics.km.toFixed(1)} km · ${metrics.min} min walking` : stops.length < 2 ? 'Add 2 stops to measure.' : 'Not measured for this order.'}</span>
               <p className="adm-hint" style={{ flexBasis: '100%', margin: 0 }}>Walking-network distance and time between stops, in order, starting at the first stop with no GPS and no return loop. Time spent at stops is excluded. Changing the stops resets the measurement; publishing requires a current one.</p>
             </div>
+            {snapMessage && <div className="adm-msg" role="alert" data-testid="walk-warning-snap">{snapMessage}<label style={{ display: 'block', marginTop: 8 }}><input id="walk-snap-reviewed" type="checkbox" checked={snapReviewed} onChange={e => setSnapReviewed(e.target.checked)} data-testid="walk-input-snap-reviewed" /> I have reviewed this route warning and acknowledge the unverified gaps.</label></div>}
 
             {(stops.length > 0 || preview) && <button type="button" className="adm-btn" aria-expanded={preview} aria-controls="walk-preview" onClick={() => {
               setPreview(p => !p);

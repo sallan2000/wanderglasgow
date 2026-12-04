@@ -9,5 +9,6 @@ export async function planAttractionWalk(origin: Position, options: PlannerOptio
   const stop = { id: 'fixture-stop', name: 'Fixture attraction', description: 'A nearby attraction.',
     place: 'Glasgow', theme: 'History', lat: origin.lat + 0.001, lon: origin.lon + 0.001 };
   return { origin, theme: options.theme, stops: [stop], nearby: [{ ...stop, walkingDistanceMeters: 100, included: true }], distanceMeters: 100, durationSeconds: 60,
-    geometry: { type: 'LineString', coordinates: [[origin.lon, origin.lat], [origin.lon + 0.001, origin.lat + 0.001]] }, excludedCount: 0 };
+    geometry: { type: 'LineString', coordinates: [[origin.lon, origin.lat], [origin.lon + 0.001, origin.lat + 0.001]] },
+    snapAssessment: { maxDistanceMeters: 0, distantIndices: [], unverifiedIndices: [] }, excludedCount: 0 };
 }

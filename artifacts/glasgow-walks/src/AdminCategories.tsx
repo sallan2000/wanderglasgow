@@ -6,6 +6,7 @@ import {
   type CategoryRemovalResult, type CategoryUsage,
 } from './attraction-store';
 import { useTrap } from './AdminWalkEditor';
+import CategoryPhotoEditor from './CategoryPhotoEditor';
 
 type Props = {
   categories: string[];
@@ -16,6 +17,8 @@ type Props = {
   onRemoved: (category: string, replacement: string) => void;
   onRefresh: () => void;
   onClose: () => void;
+  onPhotoState?: (dirty: boolean, locked: boolean) => void;
+  userId?: string;
 };
 
 function countLabel(count: number, singular: string) {
@@ -67,8 +70,9 @@ function RemoveCategoryDialog({
   );
 }
 
-export default function AdminCategories({ categories, loading, error, needsSetup, onAdded, onRemoved, onRefresh, onClose }: Props) {
+export default function AdminCategories({ categories, loading, error, needsSetup, onAdded, onRemoved, onRefresh, onClose, onPhotoState, userId }: Props) {
   const [name, setName] = useState('');
+  const [photoCategory, setPhotoCategory] = useState('');
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [note, setNote] = useState('');
@@ -121,7 +125,7 @@ export default function AdminCategories({ categories, loading, error, needsSetup
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (busy || removeBusy || loading || error) return;
+    if (busy || removeBusy || loading || error || photoCategory) return;
     setBusy(true); setSaveError(''); setNote('');
     try {
       const added = await addAttractionCategory(name);
@@ -170,15 +174,15 @@ export default function AdminCategories({ categories, loading, error, needsSetup
   };
 
   const selectedUsage = usage.find(entry => entry.category === removingCategory);
-  const canRemove = !loading && !error && !usageLoading && !usageError && !removeBusy && categories.length > 1;
+  const canRemove = !loading && !error && !usageLoading && !usageError && !removeBusy && !busy && !photoCategory && categories.length > 1;
 
   return (
     <section className="adm-category-panel" id="admin-categories" aria-labelledby="category-heading" data-testid="panel-categories">
       <div className="adm-category-head">
         <div><div className="eyebrow">Attraction categories</div><h2 id="category-heading">Make room for more interests</h2></div>
         <div className="adm-acts">
-          <button ref={refreshButton} className="adm-btn" onClick={refresh} disabled={loading || busy || removeBusy} data-testid="button-refresh-categories"><RefreshCw size={15} /> Refresh</button>
-          <button className="adm-ibtn" onClick={onClose} aria-label="Close category management" data-testid="button-close-categories"><X size={16} /></button>
+          <button ref={refreshButton} className="adm-btn" onClick={refresh} disabled={loading || busy || removeBusy || !!photoCategory} data-testid="button-refresh-categories"><RefreshCw size={15} /> Refresh</button>
+          <button className="adm-ibtn" onClick={onClose} disabled={!!photoCategory || busy || removeBusy} aria-label="Close category management" data-testid="button-close-categories"><X size={16} /></button>
         </div>
       </div>
       <p>Add a category such as Food &amp; drink, Architecture or Nature, or remove one you no longer use. Each attraction needs at least one category; its other categories are kept when you remove one.</p>
@@ -200,6 +204,7 @@ export default function AdminCategories({ categories, loading, error, needsSetup
                   {countLabel(counts.attractions, 'attraction')} · {countLabel(counts.walks, 'curated walk')}
                 </span>
               : <span className="adm-category-usage">{usageLoading ? 'Checking usage…' : 'Usage unavailable'}</span>}
+            <button type="button" className="adm-btn" disabled={!!photoCategory || busy || removeBusy || !!removingCategory || loading || !!error} onClick={() => setPhotoCategory(category)} aria-label={`Edit ${category} photo`}>Edit photo</button>
             {counts && <button type="button" className="adm-btn" onClick={event => beginRemoval(category, event.currentTarget)}
               disabled={!canRemove || category === removingCategory} aria-label={`Remove ${category} category`}
               data-testid={`button-remove-category-${category.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}>
@@ -208,6 +213,7 @@ export default function AdminCategories({ categories, loading, error, needsSetup
           </li>;
         })}
       </ul>
+      {photoCategory && <CategoryPhotoEditor key={photoCategory} category={photoCategory} userId={userId} onClose={() => setPhotoCategory('')} onNavigationState={onPhotoState} />}
       {categories.length < 2 && !loading && <p className="adm-hint">At least one other category is needed as a replacement.</p>}
       {managementNeedsSetup && <div className="adm-category-upgrade" role="note" data-testid="status-category-management-upgrade">
         <p>Category removal needs a database update. Download the <a href={import.meta.env.BASE_URL + 'categories-upgrade.sql'} download="categories-upgrade.sql" target="_blank" rel="noreferrer">updated categories-upgrade.sql</a>,
@@ -222,10 +228,10 @@ export default function AdminCategories({ categories, loading, error, needsSetup
           <label className="adm-lab" htmlFor="category-name">New category name</label>
           <input id="category-name" className="adm-in" value={name} maxLength={40} placeholder="For example, Architecture"
             onChange={event => { setName(event.target.value); setSaveError(''); setNote(''); }}
-            disabled={busy || removeBusy || loading || Boolean(error)} data-testid="input-category-name" />
+            disabled={busy || removeBusy || loading || Boolean(error) || !!photoCategory} data-testid="input-category-name" />
           <p className="adm-hint">2–40 characters. Names must be unique, regardless of capitalisation.</p>
         </div>
-        <button className="adm-btn pri" disabled={busy || removeBusy || loading || Boolean(error) || !name.trim()} data-testid="button-save-category">
+        <button className="adm-btn pri" disabled={busy || removeBusy || loading || Boolean(error) || !!photoCategory || !name.trim()} data-testid="button-save-category">
           <Plus size={15} /> {busy ? 'Adding…' : 'Add category'}
         </button>
       </form>

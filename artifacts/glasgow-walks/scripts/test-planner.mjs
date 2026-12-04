@@ -7,7 +7,7 @@ import ts from 'typescript';
 
 const temporary = await mkdtemp(join(tmpdir(), 'glasgow-planner-'));
 try {
-  for (const name of ['tours', 'attractions', 'access-details', 'efficient-walk-order', 'walk-planner']) {
+  for (const name of ['tours', 'attractions', 'access-details', 'efficient-walk-order', 'route-snap', 'walk-planner']) {
     const source = await readFile(resolve('src', `${name}.ts`), 'utf8');
     const output = ts.transpileModule(source, {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
@@ -96,7 +96,7 @@ try {
 
   const originalFetch = globalThis.fetch;
   let requests = 0, failService = false, lastTableCoordinates = [], farService = false, fourKmService = false, routeDistance = null;
-  let lastDistances, measuredRouteDistance, customMatrix = null;
+  let lastDistances, measuredRouteDistance, customMatrix = null, waypointMode = 'matching', tableMode = 'matching';
   globalThis.fetch = async url => {
     requests++;
     if (failService) return new Response('Unavailable', { status: 503 });
@@ -108,12 +108,16 @@ try {
         from === to ? 0 : farService ? from === 0 ? to === coordinates.length - 1 ? 10500 : 6200 + to * 500 : 500 :
           from === 0 ? to === 1 ? null : to === coordinates.length - 1 ? fourKmService ? 3200 : 5000 : 200 + to * 40 : 80));
       lastDistances = distances;
-      return Response.json({ code: 'Ok', distances });
+      const sources = coordinates.map(location => ({ location }));
+      const destinations = coordinates.map(([lon, lat], index) => ({ location: [lon + (tableMode === 'far-destination' && index === 2 ? .002 : 0), lat] }));
+      if (tableMode === 'far-source') sources[2] = { location: [coordinates[2][0] + .002, coordinates[2][1]] };
+      return Response.json({ code: 'Ok', distances, sources: tableMode === 'missing' ? undefined : sources, destinations: tableMode === 'missing' ? undefined : destinations });
     }
     assert.equal(new URL(url).searchParams.get('continue_straight'), 'false', 'Stop entrances must not force unnecessary continuation detours');
     const indices = coordinates.map(point => lastTableCoordinates.findIndex(other => point[0] === other[0] && point[1] === other[1]));
     measuredRouteDistance = indices.slice(1).reduce((sum, index, i) => sum + lastDistances[indices[i]][index], 0);
-    return Response.json({ code: 'Ok', routes: [{
+    const waypoints = waypointMode === 'missing' ? undefined : coordinates.map(([lon, lat], index) => ({ location: [lon + (waypointMode === 'far' && index === 1 ? .002 : 0), lat] }));
+    return Response.json({ code: 'Ok', waypoints, routes: [{
       distance: routeDistance ?? measuredRouteDistance, duration: 1000, geometry: { type: 'LineString', coordinates },
     }] });
   };
@@ -121,10 +125,32 @@ try {
     const origin = { lat: 55.8605, lon: -4.2494 };
     const mixed = await planAttractionWalk(origin, { theme: 'All', radiusKm: 2, maxStops: 3 });
     assert.equal(mixed.stops.length, 3);
+    assert.equal(mixed.distanceMeters, measuredRouteDistance, 'Use measured route metrics that match the optimised order');
+    assert.deepEqual(mixed.snapAssessment.distantIndices, []);
+    assert.equal(mixed.tableSnapWarning, null);
+    const snapCatalogue = [0.001, 0.002].map((offset, i) => ({ id: `snap-${i}`, name: `Snap ${i}`, description: '', place: 'Glasgow', theme: 'Art', lat: origin.lat + offset, lon: origin.lon }));
+    customMatrix = [[0, 100, 200], [100, 0, 100], [200, 100, 0]];
+    for (tableMode of ['far-source', 'far-destination', 'missing']) {
+      const plan = await planAttractionWalk(origin, { theme: 'All', radiusKm: 2, maxStops: 1 }, undefined, snapCatalogue);
+      assert.equal(plan.stops[0].id, 'snap-0');
+      assert.equal(plan.nearby.find(item => item.id === 'snap-1').included, false);
+      assert.match(plan.tableSnapWarning, tableMode === 'missing' ? /could not be verified/ : /over 50 m/);
+      assert.match(plan.tableSnapWarning, /not on the route/);
+      assert.deepEqual(plan.snapAssessment.distantIndices, []);
+    }
+    customMatrix = [[0, null, null], [null, 0, null], [null, null, 0]];
+    await assert.rejects(planAttractionWalk(origin, { theme: 'All', radiusKm: 2, maxStops: 1 }, undefined, snapCatalogue), e => e.kind === 'empty' && /could not be verified/.test(e.message));
+    customMatrix = null; tableMode = 'matching';
+    waypointMode = 'missing';
+    const unknown = await planAttractionWalk(origin, { theme: 'All', radiusKm: 2, maxStops: 1 });
+    assert.equal(unknown.snapAssessment.unverifiedIndices.length, 2);
+    waypointMode = 'far';
+    const distant = await planAttractionWalk(origin, { theme: 'All', radiusKm: 2, maxStops: 1 });
+    assert.deepEqual(distant.snapAssessment.distantIndices, [1]);
+    waypointMode = 'matching';
     assert(mixed.nearby.every(item => item.walkingDistanceMeters <= 2000), 'Walking radius, not straight-line radius');
     assert.equal(mixed.nearby.filter(item => item.included).length, mixed.stops.length);
     assert.equal(mixed.excludedCount, mixed.nearby.length - mixed.stops.length);
-    assert.equal(mixed.distanceMeters, measuredRouteDistance, 'Use measured route metrics that match the optimised order');
     assert.equal(defaultWalkLimitKm(5), 5, 'Existing search options retain a 5 km walking limit');
     assert.equal(defaultWalkLimitKm(4), 5, 'The new 4 km search retains the existing 5 km walking limit');
     assert.equal(defaultWalkLimitKm(10), 15, 'Extended search permits a 15 km walk');

@@ -54,6 +54,7 @@ jobs:
       matrix:
         script:
           - test:planner
+          - test:route-url
           - test:admin
           - test:email
           - test:access
@@ -128,5 +129,6 @@ jobs:
       - run: pnpm --filter @workspace/glasgow-walks run test:access:browser
       - run: pnpm --filter @workspace/glasgow-walks run test:category:browser
       - run: pnpm --filter @workspace/glasgow-walks run test:starting-areas:browser
+      - run: pnpm --filter @workspace/glasgow-walks run test:gps:browser
       - run: pnpm --filter @workspace/glasgow-walks run test:email:browser
       - run: pnpm --filter @workspace/glasgow-walks run test:walks:browser

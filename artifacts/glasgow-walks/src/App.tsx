@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { ArrowDown, ArrowRight, Clock3, LocateFixed, MapPin, Navigation, Route as RouteIcon, X } from 'lucide-react';
-import { loadLeaflet, getPosition } from './browser-helpers';
+import { loadLeaflet, getPositionWithAccuracy } from './browser-helpers';
+import { GpsAccuracyWarning } from './GpsAccuracyWarning';
 import { MapTileNotice, useMapTiles } from './map-tiles';
 import GlasgowHeroMap from './GlasgowHeroMap';
 import WalkPlanner from './WalkPlanner';
@@ -16,13 +17,15 @@ import ItineraryActions from './ItineraryActions';
 import { curatedItinerary } from './itinerary-snapshot';
 import { isTheme, readThemePersistence, setThemePersistence } from './lib/theme';
 import type { NavigationPoint } from './route-url';
+import { assessRouteSnap, snapWarning } from './route-snap';
 import GoogleMapsNavigationLink from './GoogleMapsNavigationLink';
 import AttractionImage, { useCatalogueImages } from './AttractionImage';
+import CategoryImages, { useCategoryImages } from './CategoryImages';
 
 
 const themeCount = (theme: Theme, tours: Tour[]) => {
   const count = tours.filter(tour => tour.theme === theme).length;
-  return count ? `${String(count).padStart(2, '0')} CURATED WALKS` : 'PLAN YOUR WALK';
+  return count ? `${String(count).padStart(2, '0')} CURATED WALKS` : 'NO CURATED WALKS';
 };
 
 type Position = { lat: number; lon: number };
@@ -48,6 +51,7 @@ function PublicApp() {
   const { theme: preferredTheme } = useTheme();
   const [rememberTheme, setRememberTheme] = useState(readThemePersistence);
   const categoryList = useAttractionCategories();
+  const categoryImages = useCategoryImages(categoryList.categories);
   const curated = useCuratedWalks();
   const tours = curated.walks;
   const toursRef = useRef(tours);
@@ -58,6 +62,9 @@ function PublicApp() {
   const [geoStatus, setGeoStatus] = useState<GeoStatus>('idle');
   const [nearby, setNearby] = useState<{ tour: Tour; distance: number }[]>([]);
   const [geoMessage, setGeoMessage] = useState('');
+  const [nearbyAccuracy, setNearbyAccuracy] = useState<{ accuracy: number | null } | null>(null);
+  const nearbyRun = useRef(0);
+  useEffect(() => () => { nearbyRun.current++; }, []);
   const [toast, setToast] = useState('');
   const tourList = useMemo(() => tours.filter((tour) => activeTheme === 'All' || tour.theme === activeTheme), [activeTheme, tours]);
   const nearbyRef = useRef<HTMLDivElement>(null);
@@ -85,20 +92,25 @@ function PublicApp() {
   };
 
   const requestNearby = async () => {
+    const run = ++nearbyRun.current;
     setGeoStatus('loading');
     setNearby([]);
     setGeoMessage('');
+    setNearbyAccuracy(null);
     try {
-      const position = await getPosition();
+      const position = await getPositionWithAccuracy();
+      if (run !== nearbyRun.current) return;
       const ranked = toursRef.current.map((tour) => ({
         tour,
         distance: distanceKm(position, { lat: tour.stops[0].lat, lon: tour.stops[0].lon }),
       })).sort((a, b) => a.distance - b.distance).slice(0, 3);
       setNearby(ranked);
+      setNearbyAccuracy({ accuracy: position.accuracy });
       setGeoStatus('success');
       setGeoMessage('Closest starting points, shown by straight-line distance rather than walking distance. Your coordinates stay on this device.');
       window.setTimeout(() => nearbyRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
     } catch (error) {
+      if (run !== nearbyRun.current) return;
       const geoError = error as GeolocationPositionError & { code?: number };
       const status: GeoStatus = geoError.code === 1 ? 'denied' : geoError.code === 2 || geoError.code === 3 ? 'unavailable' : 'error';
       setGeoStatus(status);
@@ -160,14 +172,15 @@ function PublicApp() {
       <section className="section" id="themes">
         <div className="section-head">
           <div><div className="eyebrow">Pick your kind of Glasgow</div><h2>What brings you out?</h2></div>
-          <p className="section-sub">Choose your interest and build a walk around it, or explore one of our curated tours.</p>
+          <p className="section-sub">Choose an interest to explore matching curated tours, or build your own walk.</p>
         </div>
         {categoryList.loading && <p className="section-sub" role="status">Loading categories…</p>}
         {categoryList.notice && <p className="section-sub" role="status">{categoryList.notice}</p>}
         {categoryList.error && <div className="planner-msg" role="alert">{categoryList.error} <button className="chip" onClick={() => void categoryList.reload()}>Try again</button></div>}
+        <CategoryImages photos={categoryImages} selected={activeTheme} slideshow />
         <div className="theme-list">
           {categoryList.categories.map((theme, index) => (
-            <button key={theme} className={`theme-button${activeTheme === theme ? ' active' : ''}`} onClick={() => { setActiveTheme(theme); setPlannerEntry({ mode: 'theme', theme }); document.getElementById('planner')?.scrollIntoView({ behavior: 'smooth' }); }} data-testid={`filter-theme-${theme.toLowerCase()}`} aria-pressed={activeTheme === theme}>
+            <button key={theme} className={`theme-button${activeTheme === theme ? ' active' : ''}`} onClick={() => { setActiveTheme(theme); document.getElementById('walks')?.scrollIntoView({ behavior: 'smooth' }); }} data-testid={`filter-theme-${theme.toLowerCase()}`} aria-pressed={activeTheme === theme}>
               <span><span className="theme-count">{String(index + 1).padStart(2, '0')} / {themeCount(theme, tours)}</span><br /><span className="theme-name">{theme}</span></span><ArrowRight size={17} />
             </button>
           ))}
@@ -182,12 +195,14 @@ function PublicApp() {
         <div className="tour-toolbar">
           <p data-testid="text-tour-count">{String(tourList.length).padStart(2, '0')} CURATED WALKS</p>
           {activeTheme !== 'All' && <button className="button-secondary" onClick={() => setActiveTheme('All')} data-testid="button-clear-filter">Show all walks <X size={14} /></button>}
+          {activeTheme !== 'All' && <button className="button-secondary" onClick={() => { setPlannerEntry({ mode: 'theme', theme: activeTheme }); document.getElementById('planner')?.scrollIntoView({ behavior: 'smooth' }); }} data-testid="button-plan-selected-theme">Build a {activeTheme} walk <ArrowRight size={14} /></button>}
         </div>
+        {activeTheme !== 'All' && <CategoryImages photos={categoryImages} selected={activeTheme} />}
         {curated.loading && tours.length === 0 && <p className="section-sub" role="status">Loading curated walks…</p>}
         {curated.notice && <p className="section-sub" role="status">{curated.notice}</p>}
         {curated.error && <div className="planner-msg" role="alert">{curated.error} <button className="chip" onClick={() => void curated.reload()}>Try again</button></div>}
         <div className="tour-list">
-          {!curated.loading && !curated.error && tourList.length === 0 && <p className="section-sub">There are no curated tours for this category yet. Use the planner above to build a walk from its published attractions.</p>}
+          {!curated.loading && !curated.error && tourList.length === 0 && <p className="section-sub">There are no curated tours for this category yet. Build a walk from its published attractions instead.</p>}
           {tourList.map((tour, index) => (
             <article className="tour-card" key={tour.id} role="button" tabIndex={0} onClick={() => setSelected(tour)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') setSelected(tour); }} data-testid={`card-tour-${tour.id}`}>
               <div><div className="tour-kicker">{tour.theme} · STARTS AT {tour.start}</div><h3>{tour.title}</h3><p>{tour.subtitle}</p><div className="tour-meta"><span><RouteIcon size={13} /> {tour.distanceKm.toFixed(1)} km</span><span><Clock3 size={13} /> {tour.minutes} min</span><span>{tour.stops.length} stops</span></div></div>
@@ -209,6 +224,10 @@ function PublicApp() {
         {(geoStatus !== 'idle' && geoStatus !== 'loading') && (
           <div className="nearby-results" ref={nearbyRef} aria-live="polite">
             <div className={geoStatus === 'success' ? '' : 'geo-message'} data-testid="status-location">{geoMessage}</div>
+            {nearbyAccuracy && <GpsAccuracyWarning accuracy={nearbyAccuracy.accuracy} onRetry={requestNearby} onChooseFixedStart={() => {
+              nearbyRun.current++; setNearbyAccuracy(null); setNearby([]); setGeoStatus('idle'); setGeoMessage('');
+              document.getElementById('walks')?.scrollIntoView({ behavior: 'smooth' });
+            }} fixedStartLabel="Browse walks by starting point" />}
             {nearby.map(({ tour, distance }) => (
               <button className="nearby-result" key={tour.id} onClick={() => setSelected(tour)} data-testid={`nearby-tour-${tour.id}`}>
                 <span>{tour.title}<small style={{ display: 'block', marginTop: 4, fontWeight: 400 }}>Starts at {tour.start}</small></span>
@@ -256,6 +275,8 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
   const [routeState, setRouteState] = useState<'idle' | 'locating' | 'routing' | 'ready' | 'error'>('idle');
   const [routeError, setRouteError] = useState('');
   const [routeInfo, setRouteInfo] = useState('');
+  const [routeSnapWarning, setRouteSnapWarning] = useState<string | null>(null);
+  const [routeAccuracy, setRouteAccuracy] = useState<{ accuracy: number | null } | null>(null);
   const routeRun = useRef(0);
   const routeAbort = useRef<AbortController | null>(null);
   const googleMapsPoints: NavigationPoint[] = [
@@ -268,7 +289,7 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
     let detachTiles: (() => void) | undefined;
     let resize: ReturnType<typeof setTimeout> | undefined;
     routeRun.current++; routeAbort.current?.abort();
-    setMapLoaded(false); setMapFailure(null); setRouteState('idle'); setRouteError(''); setRouteInfo('');
+    setMapLoaded(false); setMapFailure(null); setRouteState('idle'); setRouteError(''); setRouteInfo(''); setRouteSnapWarning(null); setRouteAccuracy(null);
     routeLayer.current = null;
     loadLeaflet().then((L) => {
       if (!active || !mapRef.current || mapInstance.current) return;
@@ -308,6 +329,8 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
     setRouteState(useGps ? 'locating' : 'routing');
     setRouteError('');
     setRouteInfo('');
+    setRouteSnapWarning(null);
+    setRouteAccuracy(null);
     if (routeLayer.current) {
       routeLayer.current.remove();
       routeLayer.current = null;
@@ -315,8 +338,10 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
     try {
       if (!mapInstance.current || !window.L) throw new Error('Map is not ready.');
       const firstStop = { lat: tour.stops[0].lat, lon: tour.stops[0].lon };
-      const position = useGps ? await getPosition() : firstStop;
+      const gpsPosition = useGps ? await getPositionWithAccuracy() : null;
+      const position = gpsPosition ?? firstStop;
       if (run !== routeRun.current) return;
+      if (gpsPosition) setRouteAccuracy({ accuracy: gpsPosition.accuracy });
       if (useGps && distanceKm(position, firstStop) > 25) {
         throw Object.assign(new Error('You appear to be outside Glasgow. Choose “Route from tour start” to plan the walk without your location.'), { code: 0 });
       }
@@ -339,6 +364,7 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
       routeLayer.current.addLayer(startMarker);
       mapInstance.current.fitBounds(route.getBounds(), { padding: [35, 35] });
       setRouteInfo(`Walking route from ${useGps ? 'your location' : 'the tour start'} · ${(pedestrianRoute.distance / 1000).toFixed(1)} km · about ${Math.ceil(pedestrianRoute.duration / 60)} min, excluding stops`);
+      setRouteSnapWarning(snapWarning(assessRouteSnap(points, result.waypoints)));
       setRouteState('ready');
     } catch (error) {
       if (run !== routeRun.current) return;
@@ -374,6 +400,9 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
           {routeInfo && <div className="map-status" data-testid="status-route-ready">{routeInfo}</div>}
           {routeError && routeState === 'error' && <div className="map-status routing-error" role="alert" data-testid="status-route-error">{routeError}</div>}
         </div>
+        {routeSnapWarning && <div className="planner-msg" role="alert" data-testid="warning-route-snap">{routeSnapWarning}</div>}
+        {routeAccuracy && <GpsAccuracyWarning accuracy={routeAccuracy.accuracy} onRetry={() => void beginRoute(true)} onChooseFixedStart={() => void beginRoute(false)} fixedStartLabel="Route from tour start" />}
+        {routeState === 'ready' && <p className="planner-note">Gaps from requested locations to the network are not included in the distance or checked for walkability. Check access locally.</p>}
         {mapFailure && <div className="planner-msg" role="alert" data-testid="status-tour-map-error">
           {mapFailure === 'library' ? 'The map library or styles could not load. Check your connection.' : 'The interactive map could not be initialized. This is not a background-tile failure.'} The ordered stop list remains available below.
           <div style={{ marginTop: 10 }}><button type="button" className="chip" onClick={() => setMapAttempt(n => n + 1)} data-testid="button-tour-map-retry">Retry map</button></div>
