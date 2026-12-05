@@ -40,10 +40,16 @@ export async function resolveItinerary(walk: EmailWalk, read: ReadTable): Promis
       origin: { lat: stops[0].lat, lon: stops[0].lon }, start: stops[0].name, stops,
       distanceMeters: metric(row.distance_km, 100) * 1000, durationSeconds: metric(row.minutes, 10000) * 60 };
   }
-  const rows = await read('glasgow_attractions', new URLSearchParams({
-    id: `in.(${walk.stopIds.join(',')})`, published: 'eq.true',
-    select: 'id,name,place,description,latitude,longitude', limit: '6',
-  }));
+  // Keep each URL bounded even when every validated ID is 200 characters long.
+  const rows: unknown[] = [];
+  const batchSize = 5;
+  for (let index = 0; index < walk.stopIds.length; index += batchSize) {
+    const ids = walk.stopIds.slice(index, index + batchSize);
+    rows.push(...await read('glasgow_attractions', new URLSearchParams({
+      id: `in.(${ids.join(',')})`, published: 'eq.true',
+      select: 'id,name,place,description,latitude,longitude', limit: String(ids.length),
+    })));
+  }
   const byId = new Map(rows.map(value => {
     const row = value as Record<string, unknown>;
     return [row.id, stop({ ...row, story: row.description, lat: row.latitude, lon: row.longitude })] as const;

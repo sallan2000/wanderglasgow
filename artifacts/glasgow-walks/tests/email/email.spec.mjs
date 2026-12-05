@@ -43,6 +43,28 @@ test('completed real planner email includes only ordered stops, origin and total
   state.assertClean();
 });
 
+test('planned email sends all seven ordered stops and reports acceptance', async ({ page }) => {
+  const state = await isolateEmail(page);
+  state.catalogue = Array.from({ length: 7 }, (_, i) => ({
+    id: `seven-stop-${i + 1}`, name: `Seven stop sight ${i + 1}`, description: 'A published walking attraction.',
+    place: 'Glasgow', theme: 'History', latitude: 55.8625 + (i + 1) * .0001, longitude: -4.249,
+    published: true, updated_at: '2026-10-04T10:00:00Z',
+  }));
+  state.walkingMatrix = Array.from({ length: 8 }, (_, from) => Array.from({ length: 8 }, (_, to) => Math.abs(from - to) * 100));
+  await page.goto('/tests/email/index.html');
+  await page.getByTestId('button-mode-nearby').click();
+  await page.getByTestId('button-stops-6plus').click();
+  await page.getByTestId('button-plan-route').click();
+  await expect(page.getByTestId('text-plan-summary')).toContainText('7 stops');
+  await page.getByTestId('button-email-walk').click();
+  await fillEmail(page); await page.getByTestId('button-email-send').click();
+  await expect(page.getByTestId('status-email-success')).toContainText('accepted');
+  expect(state.sends).toHaveLength(1);
+  expect(state.sends[0].walk).toEqual({ kind: 'planned', origin: { lat: 55.8625, lon: -4.249 },
+    stopIds: Array.from({ length: 7 }, (_, i) => `seven-stop-${i + 1}`), distanceMeters: 700, durationSeconds: 550 });
+  state.assertClean();
+});
+
 test('pending guards duplicates; failures retain edits and retry uses a fresh captcha with the same reference', async ({ page }) => {
   const state = await isolateEmail(page);
   let release;

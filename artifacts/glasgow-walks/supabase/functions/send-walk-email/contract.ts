@@ -10,7 +10,10 @@ export type EmailWalk = PlannedEmailWalk | { kind: 'curated'; walkId: string };
 export type WalkEmailRequest = {
   email: string; requestId: string; token: string; consent: true; walk: EmailWalk;
 };
-export const MAX_EMAIL_REQUEST_BYTES = 8192;
+// Match the planner's 50-candidate ceiling. Allow for 50 maximum-length IDs,
+// a maximum-length verification token, and the remaining bounded fields.
+export const MAX_PLANNED_EMAIL_STOPS = 50;
+export const MAX_EMAIL_REQUEST_BYTES = 16384;
 export const validEmail = (email: string) => email.length <= 254 &&
   /^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]*[A-Za-z0-9])?)+$/.test(email) &&
   email.split('@')[0].length <= 64 && !email.split('@')[0].startsWith('.') &&
@@ -34,7 +37,7 @@ export function validateEmailRequest(input: unknown): WalkEmailRequest {
     walk = { kind: 'curated', walkId: w.walkId };
   } else if (w.kind === 'planned' && keys(w, ['kind', 'origin', 'stopIds', 'distanceMeters', 'durationSeconds']) &&
     record(w.origin) && keys(w.origin, ['lat', 'lon']) && number(w.origin.lat, -90, 90) && number(w.origin.lon, -180, 180) &&
-    Array.isArray(w.stopIds) && w.stopIds.length >= 1 && w.stopIds.length <= 6 && w.stopIds.every(id) &&
+    Array.isArray(w.stopIds) && w.stopIds.length >= 1 && w.stopIds.length <= MAX_PLANNED_EMAIL_STOPS && w.stopIds.every(id) &&
     new Set(w.stopIds).size === w.stopIds.length && number(w.distanceMeters, 0, 15050) && number(w.durationSeconds, 0, 600000)) {
     walk = { kind: 'planned', origin: { lat: w.origin.lat, lon: w.origin.lon },
       stopIds: [...w.stopIds], distanceMeters: w.distanceMeters, durationSeconds: w.durationSeconds };
