@@ -28,7 +28,7 @@
     "test:starting-areas": "node scripts/test-starting-areas.mjs",
     "test:starting-areas:browser": "tsc -p tsconfig.walk-browser.json --noEmit && playwright test --config playwright.starting-areas.config.mjs",
     "test:gps:browser": "playwright test --config playwright.gps-accuracy.config.mjs",
-    "test:walks": "node scripts/test-curated-walks.mjs",
+    "test:walks": "node scripts/test-curated-walks.mjs && node scripts/test-map-tiles.mjs",
     "test:walks:browser": "tsc -p tsconfig.walk-browser.json --noEmit && { playwright test --config playwright.walks.config.mjs; walk_status=$?; playwright test --config playwright.walk-list.config.mjs; list_status=$?; [ $walk_status -eq 0 ] && [ $list_status -eq 0 ]; }",
     "test:walks:list:browser": "tsc -p tsconfig.walk-browser.json --noEmit && playwright test --config playwright.walk-list.config.mjs",
     "test:admin": "node scripts/export-supabase-setup.mjs && node scripts/test-admin-security.mjs",

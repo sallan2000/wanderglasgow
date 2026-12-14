@@ -22,7 +22,9 @@ vm.runInNewContext(compiled, { exports, require: name => name === 'react' ? reac
 const tiles = exports.useMapTiles();
 const layers = [];
 const L = {
-  tileLayer: () => {
+  tileLayer: (url, options) => {
+    assert.equal(url, 'https://tile.openstreetmap.org/{z}/{x}/{y}.png');
+    assert.equal(options.referrerPolicy, 'strict-origin-when-cross-origin');
     const layer = {
       handlers: {},
       removed: 0,

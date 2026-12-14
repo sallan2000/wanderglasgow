@@ -12,7 +12,13 @@ test('production CSP permits storage photos and blob previews but blocks unsafe 
   const policy = matches[0][1].trim();
   const png = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aXcAAAAASUVORK5CYII=', 'base64');
   const storageUrl = 'https://fixture.supabase.co/storage/v1/object/public/attraction-images/test.png';
+  const tileUrl = 'https://tile.openstreetmap.org/12/2048/1364.png';
   let storageRequests = 0;
+  let tileRequests = 0;
+  await page.route(tileUrl, async route => {
+    tileRequests++;
+    await route.fulfill({ status: 200, contentType: 'image/png', body: png });
+  });
   await page.route(storageUrl, async route => {
     storageRequests++;
     await route.fulfill({ status: 200, contentType: 'image/png', body: png });
@@ -29,7 +35,7 @@ test('production CSP permits storage photos and blob previews but blocks unsafe 
     });
     const response = await page.goto(`http://127.0.0.1:${server.address().port}/`);
     expect(response.headers()['content-security-policy']).toBe(policy);
-    const result = await page.evaluate(async ({ storageUrl, pngBase64 }) => {
+    const result = await page.evaluate(async ({ storageUrl, tileUrl, pngBase64 }) => {
       const bytes = Uint8Array.from(atob(pngBase64), c => c.charCodeAt(0));
       const blobUrl = URL.createObjectURL(new Blob([bytes], { type: 'image/png' }));
       const load = src => new Promise(resolve => {
@@ -41,15 +47,17 @@ test('production CSP permits storage photos and blob previews but blocks unsafe 
       });
       try {
         const storage = await load(storageUrl);
+        const tile = await load(tileUrl);
         const preview = await load(blobUrl);
         const unrelated = await load('https://unrelated.invalid/photo.png');
         let dynamicEvalBlocked = false;
         try { eval('1+1'); } catch (error) { dynamicEvalBlocked = error instanceof EvalError; }
-        return { storage, preview, unrelated, dynamicEvalBlocked, inlineRan: window.unsafeInlineRan === true };
+        return { storage, tile, preview, unrelated, dynamicEvalBlocked, inlineRan: window.unsafeInlineRan === true };
       } finally { URL.revokeObjectURL(blobUrl); }
-    }, { storageUrl, pngBase64: png.toString('base64') });
-    expect(result).toEqual({ storage: true, preview: true, unrelated: false, dynamicEvalBlocked: true, inlineRan: false });
+    }, { storageUrl, tileUrl, pngBase64: png.toString('base64') });
+    expect(result).toEqual({ storage: true, tile: true, preview: true, unrelated: false, dynamicEvalBlocked: true, inlineRan: false });
     expect(storageRequests).toBe(1);
+    expect(tileRequests).toBe(1);
     await expect.poll(() => page.evaluate(() => window.cspViolations)).toEqual(expect.arrayContaining([
       expect.objectContaining({ directive: 'script-src-elem', blocked: 'inline' }),
       expect.objectContaining({ directive: 'img-src', blocked: 'https://unrelated.invalid/photo.png' }),

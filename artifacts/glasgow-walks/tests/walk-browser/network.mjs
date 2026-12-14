@@ -72,7 +72,7 @@ export async function isolate(page, options = {}) {
       if (options.cssErrorFirst && cssRequests === 1) return route.abort();
       return route.fulfill({ contentType: 'text/css', headers: { 'Access-Control-Allow-Origin': '*' }, body: css });
     }
-    if (url.hostname.endsWith('.tile.openstreetmap.org')) {
+    if (url.hostname === 'tile.openstreetmap.org') {
       if (options.holdTiles) {
         options.heldTileRequests = (options.heldTileRequests ?? 0) + 1;
         return; // Keep every tile pending until the test page closes.
