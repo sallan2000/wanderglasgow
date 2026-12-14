@@ -118,7 +118,8 @@ export async function isolateMaps(page, options = {}) {
     }
     if (url.href === 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css')
       return route.fulfill({ contentType: 'text/css', headers: { 'Access-Control-Allow-Origin': '*' }, body: leafletCss });
-    if (url.hostname.endsWith('.tile.openstreetmap.org')) {
+    if (url.hostname === 'tile.openstreetmap.org') {
+      options.tileRequests?.push({ url: url.href, referer: route.request().headers().referer });
       if (await options.shouldFailTileRequest?.()) return route.abort();
       return route.fulfill({ contentType: 'image/png', body: transparentTile });
     }

@@ -120,7 +120,7 @@ export async function isolateEmail(page, origin = 'http://127.0.0.1:4185') {
       });
     }
     // Deliberately fail background maps; email must still function without them.
-    if (u.hostname === 'unpkg.com' || u.hostname.endsWith('.tile.openstreetmap.org')) return route.abort();
+    if (u.hostname === 'unpkg.com' || u.hostname === 'tile.openstreetmap.org') return route.abort();
     if (u.hostname === 'fonts.googleapis.com' || u.hostname === 'fonts.gstatic.com' || u.hostname === 'images.unsplash.com') return route.fulfill({ status: 200, body: '' });
     state.unexpected.push(u.hostname); return route.abort();
   });

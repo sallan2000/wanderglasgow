@@ -2,6 +2,40 @@ import { test, expect } from '@playwright/test';
 import { isolateMaps, openMapFixture, planAtCentre, planWithCentre, markerCoordinates } from './maps-network.mjs';
 import { readFile } from 'node:fs/promises';
 
+test('map tiles send only the origin under the production privacy header', async ({ page }) => {
+  const tileRequests = [];
+  const verify = await isolateMaps(page, { tileRequests });
+  const policy = await readFile(new URL('../../public/_headers', import.meta.url), 'utf8');
+  const headers = Object.fromEntries(policy.split('\n').filter(line => /^  [A-Z]/.test(line)).map(line => {
+    const split = line.indexOf(':');
+    return [line.slice(0, split).trim(), line.slice(split + 1).trim()];
+  }));
+  expect(headers['Referrer-Policy']).toBe('no-referrer');
+  await page.route('**/tests/walk-browser/map-fixture.html?*', async route => {
+    const response = await route.fetch();
+    // Vite's React refresh preamble requires inline script; CSP is tested separately.
+    await route.fulfill({ response, headers: { ...response.headers(), 'Referrer-Policy': headers['Referrer-Policy'] } });
+  });
+  let imageReferer = 'not requested';
+  await page.route('https://fixture.supabase.co/photo.png', async route => {
+    imageReferer = route.request().headers().referer;
+    await route.fulfill({ contentType: 'image/png', body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aDZkAAAAASUVORK5CYII=', 'base64') });
+  });
+  const response = await page.goto('/tests/walk-browser/map-fixture.html?component=admin&private=secret');
+  expect(response.headers()['referrer-policy']).toBe('no-referrer');
+
+  await expect.poll(() => tileRequests.length).toBeGreaterThan(0);
+  expect(tileRequests.every(({ url, referer }) => /^https:\/\/tile\.openstreetmap\.org\/\d+\/\d+\/\d+\.png$/.test(url) && referer === new URL(page.url()).origin + '/')).toBe(true);
+  await page.evaluate(() => new Promise(resolve => {
+    const image = new Image();
+    image.onload = image.onerror = resolve;
+    image.src = 'https://fixture.supabase.co/photo.png';
+    document.body.append(image);
+  }));
+  expect(imageReferer).toBeUndefined();
+  await verify();
+});
+
 test('supplied production policy blocks inline scripts and eval while allowing integrity-checked maps', async ({ page }) => {
   const verify = await isolateMaps(page);
   const policy = await readFile(new URL('../../public/_headers', import.meta.url), 'utf8');
