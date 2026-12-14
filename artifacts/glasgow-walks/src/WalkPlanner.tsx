@@ -350,7 +350,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
             {plan.stops.map((s, i) => (
               <article className="plan-stop" key={s.id} data-testid={`stop-plan-${s.id}`}>
                 <div className="stop-num">{String(i + 1).padStart(2, '0')}</div>
-                <div><h4>{s.name}</h4><small>{s.theme} · {s.place}</small><p>{s.description}</p><AttractionImage image={refreshedImages?.get(s.id)} retryToken={refreshedImages} /><AccessDetailsView access={s.access} testId={`access-plan-${s.id}`} /></div>
+                <div><h4>{s.name}</h4><small>{s.theme} · {s.place}</small><p>{s.description}</p><AttractionImage images={refreshedImages?.get(s.id)} retryToken={refreshedImages} /><AccessDetailsView access={s.access} testId={`access-plan-${s.id}`} /></div>
               </article>
             ))}
             {plan.excludedCount > 0 && (

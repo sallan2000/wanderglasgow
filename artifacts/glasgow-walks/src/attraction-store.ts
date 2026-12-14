@@ -1,5 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
-import { attractions, validateImageMetadata, type Attraction, type AttractionImage } from './attractions';
+import { attractions, validateImageMetadata, validateStoredImageMetadata, type Attraction, type AttractionImage } from './attractions';
 import { DEFAULT_CATEGORIES, type Theme } from './tours';
 import { validateAccessDetails, type AccessState } from './access-details';
 
@@ -52,12 +52,13 @@ export function createPhotoOperation(expectedUserId?: string) {
 }
 
 export type ManagedAttraction = Attraction & { published: boolean; updatedAt?: string };
-export type AttractionInput = Omit<ManagedAttraction, 'id' | 'updatedAt'>;
+export type AttractionInput = Omit<ManagedAttraction, 'id' | 'updatedAt' | 'images'> & { images?: AttractionImage[] };
 type Row = {
   id: string; name: string; description: string; place: string; theme: Theme; categories?: Theme[];
   latitude: number; longitude: number; published: boolean; updated_at: string;
   step_free_access?: AccessState; accessible_toilet?: AccessState; seating?: AccessState; access_notes?: string;
   image_object_key?: string | null; image_alt?: string | null; image_credit?: string | null;
+  images?: AttractionImage[] | null;
 };
 
 export class CatalogueError extends Error {
@@ -83,15 +84,21 @@ function client() {
   return supabase;
 }
 function fromRow(row: Row): ManagedAttraction {
+  const legacyImage = imageFromRow(row);
+  let images: AttractionImage[];
+  try {
+    if (row.images !== undefined && !Array.isArray(row.images)) throw new Error('Invalid gallery');
+    images = Array.isArray(row.images) ? row.images.map(validateStoredImageMetadata) : legacyImage ? [legacyImage] : [];
+  } catch { throw new CatalogueError('Attraction photo metadata could not be read safely. No photos were discarded; contact the project owner.'); }
   return { id: row.id, name: row.name, description: row.description, place: row.place,
     theme: row.theme, categories: row.categories ?? [row.theme], lat: Number(row.latitude), lon: Number(row.longitude),
-    published: row.published, updatedAt: row.updated_at, access: accessFromRow(row), image: imageFromRow(row) };
+    published: row.published, updatedAt: row.updated_at, access: accessFromRow(row), image: images[0], images };
 }
 
 function imageFromRow(row: Row): AttractionImage | undefined {
   if (!row.image_object_key) return undefined;
-  try { return validateImageMetadata({ key: row.image_object_key, alt: row.image_alt ?? '', credit: row.image_credit ?? '' }); }
-  catch { return undefined; }
+  try { return validateStoredImageMetadata({ key: row.image_object_key, alt: row.image_alt ?? '', credit: row.image_credit ?? '' }); }
+  catch { throw new CatalogueError('Attraction photo metadata could not be read safely. No photos were discarded; contact the project owner.'); }
 }
 
 function accessFromRow(row: Row) {
@@ -321,6 +328,36 @@ export async function saveAttraction(input: AttractionInput, existing?: ManagedA
 }
 
 // Photo writes are separate so ordinary saves work on pre-image schemas.
+// Read the actual column (rather than select('*')) before any storage upload.
+export async function ensureAttractionGalleryAvailable(scoped: NonNullable<typeof supabase>, attractionId: string): Promise<void> {
+  const { data, error } = await scoped.from('glasgow_attractions').select('images').eq('id', attractionId).maybeSingle();
+  if (error) {
+    if (['PGRST204', '42703'].includes(error.code ?? '') && /\bimages\b/i.test(error.message ?? '')) {
+      throw new CatalogueError('Multiple attraction photos are not enabled yet. Run attraction-images-upgrade.sql in your Supabase SQL Editor, then refresh.');
+    }
+    fail(error);
+  }
+  if (!data) throw new CatalogueError('This attraction no longer exists or is not accessible. Refresh the list before editing again.');
+  if (!Array.isArray(data.images)) throw new CatalogueError('Attraction photo metadata could not be read safely. No photos were discarded; contact the project owner.');
+}
+
+export async function saveAttractionImages(existing: ManagedAttraction, images: AttractionImage[], scoped: NonNullable<typeof supabase>): Promise<ManagedAttraction> {
+  if (!existing.updatedAt) throw new CatalogueError('Refresh this attraction before changing its photo.');
+  if (!Array.isArray(images) || images.length > 20) throw new CatalogueError('Use at most 20 photos per attraction.');
+  const valid = images.map(validateStoredImageMetadata);
+  if (new Set(valid.map(image => image.key)).size !== valid.length) throw new CatalogueError('Each attraction photo must be unique.');
+  const { data, error } = await scoped.from('glasgow_attractions').update({ images: valid })
+    .eq('id', existing.id).eq('updated_at', existing.updatedAt).select().maybeSingle();
+  if (error) {
+    if (['PGRST204', '42703'].includes(error.code ?? '') && /\bimages\b/i.test(error.message ?? '')) {
+      throw new CatalogueError('Multiple attraction photos are not enabled yet. Run attraction-images-upgrade.sql in your Supabase SQL Editor, then refresh.');
+    }
+    fail(error);
+  }
+  if (!data) throw new CatalogueError('This entry was changed or removed by another administrator. Refresh the list before editing again.');
+  return fromRow(data as Row);
+}
+
 export async function saveAttractionImage(existing: ManagedAttraction, image: AttractionImage | undefined, scoped: NonNullable<typeof supabase>): Promise<ManagedAttraction> {
   if (!existing.updatedAt) throw new CatalogueError('Refresh this attraction before changing its photo.');
   const valid = image ? validateImageMetadata(image) : undefined;

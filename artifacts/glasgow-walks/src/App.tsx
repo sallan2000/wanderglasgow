@@ -423,7 +423,7 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
         {tour.stops.map((stop, index) => (
           <article className="stop-row" key={stop.name} data-testid={`stop-${tour.id}-${index + 1}`}>
             <div className="stop-num">{String(index + 1).padStart(2, '0')}</div>
-            <div><h4>{stop.name}</h4><p>{stop.place} · {stop.story}</p><AttractionImage image={stop.attractionId ? images?.get(stop.attractionId) : undefined} retryToken={images} /></div>
+            <div><h4>{stop.name}</h4><p>{stop.place} · {stop.story}</p><AttractionImage images={stop.attractionId ? images?.get(stop.attractionId) : undefined} retryToken={images} /></div>
           </article>
         ))}
         <button

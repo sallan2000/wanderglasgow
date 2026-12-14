@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react';
 import { Save, X } from 'lucide-react';
 import { saveAttraction, CatalogueError, type ManagedAttraction } from './attraction-store';
 import { ACCESS_FIELDS, unknownAccess, type AccessState } from './access-details';
@@ -69,7 +69,7 @@ export default function AdminEditor({ item, userId, categories, onSaved, onReque
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const set = <K extends keyof typeof f>(k: K, v: (typeof f)[K]) => setF((p) => ({ ...p, [k]: v }));
   const dirty = !equal(f, init.current);
-  useEffect(() => { onDirty(dirty || photoDirty || photoBusy); }, [dirty, photoDirty, photoBusy, onDirty]);
+  useLayoutEffect(() => { onDirty(dirty || photoDirty || photoBusy); }, [dirty, photoDirty, photoBusy, onDirty]);
   useEffect(() => () => onDirty(false), [onDirty]);
   useEffect(() => () => onBusy?.(false), [onBusy]);
 

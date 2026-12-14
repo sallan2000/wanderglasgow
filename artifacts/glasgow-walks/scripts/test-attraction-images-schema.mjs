@@ -9,7 +9,7 @@ import { PGlite } from '@electric-sql/pglite';
 // Storage tables are fixtures, not the Supabase Storage API or its upload limits.
 const root = process.cwd();
 const temp = await mkdtemp(join(tmpdir(), 'glasgow-image-schema-'));
-const db = new PGlite(), fresh = new PGlite(), legacy = new PGlite();
+const db = new PGlite(), fresh = new PGlite(), legacy = new PGlite(), gallery = new PGlite();
 const admin = '11111111-1111-4111-8111-111111111111';
 const visitor = '22222222-2222-4222-8222-222222222222';
 let checks = 0;
@@ -262,7 +262,40 @@ try {
   await fresh.exec('reset role');
   eq((await rows(fresh, 'select count(*)::int as n from public.glasgow_attractions where image_object_key is not null'))[0].n, 0);
   eq((await rows(fresh, "select count(*)::int as n from storage.buckets where id='attraction-images'"))[0].n, 1);
+  // Rehearse a genuinely old single-image installation, including deletion and replay.
+  await bootstrap(gallery);
+  await gallery.exec((await readFile('supabase/schema.sql', 'utf8')) + '\ncommit;');
+  await gallery.exec(`alter table public.glasgow_attractions add column image_object_key text, add column image_alt text, add column image_credit text;
+    insert into public.glasgow_attractions(id,name,description,theme,latitude,longitude,image_object_key,image_alt,image_credit)
+    values ('odd / ü','Old attraction','A preserved description','History',55,-4,'${key}','   ',repeat('😀',500));
+    insert into glasgow_walks_private.admin_users values ('${admin}');`);
+  await gallery.exec(upgrade);
+  const legacyPhoto = { key, alt: '   ', credit: '😀'.repeat(500) };
+  eq((await rows(gallery, "select images from public.glasgow_attractions where id='odd / ü'"))[0].images, [legacyPhoto]);
+  const otherPhoto = { key: key.replace('.jpg','.webp'), alt: 'Second', credit: 'Other' };
+  await gallery.exec(`set role authenticated; select set_config('request.jwt.claim.sub','${admin}',false);`);
+  const version = (await rows(gallery, "select updated_at from public.glasgow_attractions where id='odd / ü'"))[0].updated_at;
+  await gallery.query("update public.glasgow_attractions set images=$1::jsonb where id='odd / ü'", [JSON.stringify([otherPhoto,legacyPhoto])]);
+  eq((await rows(gallery, "select image_object_key from public.glasgow_attractions where id='odd / ü'"))[0].image_object_key, otherPhoto.key);
+  eq((await rows(gallery, "update public.glasgow_attractions set images='[]' where id='odd / ü' and updated_at=$1 returning id", [version])).length, 0, 'stale gallery version rejected');
+  for (const bad of [[legacyPhoto, legacyPhoto], [{...legacyPhoto,key:'bad'}], [{...legacyPhoto,alt:''}], Array(21).fill(legacyPhoto)]) {
+    await rejects(gallery.query("update public.glasgow_attractions set images=$1::jsonb where id='odd / ü'", [JSON.stringify(bad)]), '23514');
+  }
+  await gallery.exec("update public.glasgow_attractions set image_alt='Legacy editor' where id='odd / ü'");
+  eq((await rows(gallery, "select images from public.glasgow_attractions where id='odd / ü'"))[0].images, [{...otherPhoto,alt:'Legacy editor'},legacyPhoto]);
+  await gallery.exec('begin');
+  await gallery.exec("update public.glasgow_attractions set images='[]' where id='odd / ü'");
+  await gallery.exec('rollback');
+  eq((await rows(gallery, "select jsonb_array_length(images) as n from public.glasgow_attractions where id='odd / ü'"))[0].n, 2);
+  await gallery.exec("update public.glasgow_attractions set image_object_key=null,image_alt=null,image_credit=null where id='odd / ü'");
+  eq((await rows(gallery, "select images,image_object_key,image_alt,image_credit from public.glasgow_attractions where id='odd / ü'"))[0], {images: [], image_object_key: null, image_alt: null, image_credit: null}, 'legacy clear removes entire gallery');
+  await gallery.query("update public.glasgow_attractions set images=$1::jsonb where id='odd / ü'", [JSON.stringify([otherPhoto,legacyPhoto])]);
+  await gallery.exec("update public.glasgow_attractions set images='[]' where id='odd / ü'; reset role;");
+  await gallery.exec(upgrade);
+  eq((await rows(gallery, "select images,image_object_key from public.glasgow_attractions where id='odd / ü'"))[0], {images: [], image_object_key: null}, 'replay preserves gallery deletion');
+  await gallery.exec(`set role authenticated; select set_config('request.jwt.claim.sub','${visitor}',false);`);
+  eq((await rows(gallery, "update public.glasgow_attractions set images='[]' where id='odd / ü' returning id")).length, 0, 'non-admin cannot update gallery');
   console.log(`Attraction image schema: ${checks} checks passed (PGlite fixture; no actual Supabase Storage API tested).`);
 } finally {
-  await db.close(); await fresh.close(); await legacy.close(); await rm(temp, { recursive: true, force: true });
+  await db.close(); await fresh.close(); await legacy.close(); await gallery.close(); await rm(temp, { recursive: true, force: true });
 }
