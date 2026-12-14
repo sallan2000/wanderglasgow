@@ -46,6 +46,9 @@ Thumbs.db
 .cursor/rules/nx-rules.mdc
 .github/instructions/nx.instructions.md
 
+# Cloudflare local development state
+.wrangler/
+
 # Replit
 .cache/
 .local/

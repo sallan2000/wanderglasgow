@@ -1,0 +1,9 @@
+.adm-image-file { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.adm-image-upload { min-height: 44px; }
+.adm-image-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1rem; }
+.adm-image-card { min-width: 0; display: grid; align-content: start; gap: .5rem; padding: 1rem; border: 1px solid var(--line); border-radius: .65rem; }
+.adm-image-card-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.adm-image-badge { border-radius: 999px; padding: .2rem .65rem; background: #e0eee3; color: #17462a; font-size: .75rem; font-weight: 700; }
+.adm-image-card .adm-image-preview { width: 100%; height: 12rem; object-fit: cover; border-radius: .4rem; background: #f2f2f2; }
+.adm-image-card .adm-in { width: 100%; min-width: 0; }
+.adm-image-card-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .4rem; }

@@ -610,6 +610,9 @@ a.button-secondary { text-decoration:none; }
 .attraction-image{margin:12px 0;max-width:360px}
 .attraction-image img{display:block;width:100%;height:auto;max-height:260px;object-fit:cover;border-radius:8px}
 .attraction-image figcaption{margin-top:5px;color:var(--ink-soft);font-size:11px;line-height:1.4;overflow-wrap:anywhere}
+.attraction-image-controls{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-top:8px}
+.attraction-image-controls button{min-height:44px;padding:8px 12px;cursor:pointer}
+.attraction-image-controls button:focus-visible{outline:3px solid currentColor;outline-offset:2px}
 .plan-others{margin-top:18px;font-size:13px;color:var(--ink-soft)}
 .plan-others li{margin:6px 0}
 

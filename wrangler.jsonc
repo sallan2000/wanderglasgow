@@ -1,0 +1,8 @@
+{
+  "name": "wanderglasgow",
+  "compatibility_date": "2026-12-14",
+  "assets": {
+    "directory": "./artifacts/glasgow-walks/dist/public",
+    "not_found_handling": "single-page-application"
+  }
+}
