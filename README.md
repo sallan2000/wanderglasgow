@@ -16,13 +16,15 @@ There is no visitor registration, personal walk library, automatic itinerary sav
 
 ## Visitor guide
 
+On mobile, the header keeps **Curated tours**, **Explore by category** and **Plan my walk** available. Touch-friendly controls include larger map zoom buttons; browser page zoom remains available. On maps, drag to pan and use + / − to zoom.
+
 ### Browse a curated walk
 
 1. Choose **Curated tours**, or scroll to the curated-walk cards.
 2. Category buttons filter the curated list. **Show all walks** clears the filter; the separate planner action can use the selected category.
 3. Open a walk card to see its starting point, approximate distance and time, map and ordered stop stories.
 4. Choose **Show walking route** to calculate a route from the first stop without using your location. To include a route from where you are, choose **Start from my location** and allow location access. If you are more than 25 km from the first stop, use the non-GPS option instead.
-5. Choose **Open in Google Maps** for directions in Google Maps. Its route may differ from the one shown here; longer walks may be split into parts.
+5. Choose **Open in Google Maps** for directions between the curated stops, independently of the in-app route and without the optional GPS connector. Google Maps may choose a different route. For longer walks, open the labelled parts in order; each starts where the previous part ends.
 6. Close the detail drawer using a close button or Escape.
 
 The curated stop order is editorial: requesting a route does not optimise or reorder it. Displayed walking times exclude time at attractions. A failed map/routing service does not prevent reading stop stories; retries are offered rather than drawing an invented walking route.
@@ -34,9 +36,11 @@ The curated stop order is editorial: requesting a route does not optimise or reo
 1. Open **Plan my walk**.
 2. Choose **Pick categories** and select one or more categories, or **Explore nearby** to consider all categories.
 3. Choose an administrator-maintained starting point or **My location**. The latter requests browser permission only when you press the plan button.
-4. Select a radius and a target of **1–5 stops**, or **6+** for as many matching stops as fit within the walking limit, then calculate the walk.
-5. Read the ordered stops, measured distance/time, route map and the list of additional nearby sights not included within the selected limits.
+4. Review the current settings and use **Plan my walk now** (or **Use my location and plan now**) for a quick plan, or adjust the radius, stop target and entrance filter below before planning. The early action shows progress and links to the result or error recovery.
+5. Read the ordered stops, measured distance/time, route map and the list of additional nearby sights not included within the selected limits. Use **Skip to your walk map** to jump to the map.
 6. Change your settings and plan again, or use the offered retry after an error. Changing settings cancels/invalidates the previous plan; it is not saved as a personal itinerary.
+
+Select a target of **1–5 stops**, or **6+** for as many matching stops as fit within the walking limit.
 
 | Radius choice | Eligible distance from the start on foot | Total walking limit |
 | --- | --- | --- |

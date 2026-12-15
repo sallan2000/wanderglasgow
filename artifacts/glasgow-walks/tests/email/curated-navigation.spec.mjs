@@ -10,7 +10,7 @@ for (const direct of [true, false]) {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto(`/tests/email/curated-navigation-fixture.html${direct ? '?direct' : ''}`);
     const dialog = page.getByTestId('dialog-tour-navigation-fixture');
-    const disclosure = dialog.getByText('Stops are sent to the walking route service. Your location is shared only if you choose it.', { exact: true });
+    const disclosure = dialog.getByText('Stops are sent to the walking route service. Your location is shared only if you choose it. Google Maps may choose a different route.', { exact: true });
     await expect(disclosure).toBeVisible();
     const actions = dialog.locator('.route-actions');
     await expect(dialog.locator('.google-maps-navigation')).toHaveCount(1);
@@ -18,6 +18,18 @@ for (const direct of [true, false]) {
     await expect(dialog.getByTestId('button-route-tour-start')).toBeVisible();
     await expect(dialog.getByTestId('button-start-walking-route')).toBeVisible();
     expect(await disclosure.evaluate((node, element) => Boolean(node.compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING), await actions.elementHandle())).toBe(true);
+    const geometry = await actions.evaluate(el => {
+      const bounds = el.getBoundingClientRect();
+      return [...el.querySelectorAll('button, a')].map(control => {
+        const rect = control.getBoundingClientRect();
+        return { left: rect.left, right: rect.right, top: rect.top, bottom: rect.bottom, actionLeft: bounds.left, actionRight: bounds.right };
+      });
+    });
+    for (const control of geometry) {
+      expect(control.left).toBeGreaterThanOrEqual(control.actionLeft - 1);
+      expect(control.right).toBeLessThanOrEqual(control.actionRight + 1);
+      expect(control.bottom).toBeGreaterThan(control.top);
+    }
     expect(await actions.evaluate(el => {
       const fixed = el.querySelector('[data-testid="button-route-tour-start"]');
       const maps = el.querySelector('.google-maps-navigation');

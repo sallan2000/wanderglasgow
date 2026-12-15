@@ -35,6 +35,33 @@ for (const width of [320, 1280]) {
     await expect(dialog.locator('.google-maps-navigation')).toHaveCount(1);
     await expect(dialog.getByTestId('button-open-tour-navigation')).toHaveText('Open in Google Maps');
     await expect(dialog).toContainText('Google Maps may choose a different route');
+    const geometry = await dialog.evaluate(el => {
+      const route = el.querySelector('[data-testid="button-route-tour-start"]');
+      const maps = el.querySelector('[data-testid="button-open-tour-navigation"]');
+      const gps = el.querySelector('[data-testid="button-start-walking-route"]');
+      const caveat = [...el.querySelectorAll('.map-credit')].find(p => p.textContent.includes('Google Maps may choose a different route'));
+      return {
+        controls: [route, maps, gps].map(node => {
+          const r = node.getBoundingClientRect();
+          return { top: r.top, height: r.height, right: r.right };
+        }),
+        actionRight: el.querySelector('.route-actions').getBoundingClientRect().right,
+        caveatInActions: !!caveat.closest('.route-actions'),
+        caveatFont: parseFloat(getComputedStyle(caveat).fontSize),
+      };
+    });
+    expect(geometry.caveatInActions).toBe(false);
+    expect(geometry.caveatFont).toBeLessThanOrEqual(12);
+    for (const control of geometry.controls) {
+      expect(control.height).toBeGreaterThanOrEqual(44);
+      expect(control.right).toBeLessThanOrEqual(geometry.actionRight + 1);
+    }
+    if (width === 1280) {
+      for (const control of geometry.controls.slice(1)) {
+        expect(Math.abs(control.top - geometry.controls[0].top)).toBeLessThan(1);
+        expect(Math.abs(control.height - geometry.controls[0].height)).toBeLessThan(1);
+      }
+    }
     expect(await dialog.evaluate(el => {
       const route = el.querySelector('[data-testid="button-route-tour-start"]');
       const maps = el.querySelector('[data-testid="button-open-tour-navigation"]');
