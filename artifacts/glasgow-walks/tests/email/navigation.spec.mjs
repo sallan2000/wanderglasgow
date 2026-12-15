@@ -5,14 +5,10 @@ test('Open in Google Maps uses saved attraction coordinates', async ({ page }) =
   const state = await isolateEmail(page);
   await page.goto('/tests/email/index.html');
   await page.getByTestId('card-tour-fixture-curated').click();
-  await page.getByTestId('section-itinerary-actions').waitFor({ state: 'visible', timeout: 5000 });
-  const privacyNotice = page.getByTestId('text-itinerary-privacy');
-  await expect(privacyNotice).toContainText('Planned walks also include the chosen start and calculated route, which may include GPS.');
-  await expect(privacyNotice).toContainText('not your file or stop stories');
-  expect((await privacyNotice.textContent()).length).toBeLessThan(300);
+  await expect(page.getByTestId('section-itinerary-actions')).toHaveCount(0);
+  await expect(page.getByTestId('dialog-tour-fixture-curated').locator('.google-maps-navigation')).toHaveCount(1);
 
   const navigationLinks = [
-    page.getByTestId('button-open-itinerary-navigation'),
     page.getByTestId('button-open-tour-navigation'),
   ];
   for (const viewport of [{ width: 1280, height: 800 }, { width: 390, height: 844 }]) {
@@ -24,7 +20,7 @@ test('Open in Google Maps uses saved attraction coordinates', async ({ page }) =
       );
       await expect(link).toHaveAttribute('target', '_blank');
       await expect(link).toHaveAttribute('rel', 'noopener noreferrer');
-      await expect(link).toHaveText('Directions');
+      await expect(link).toHaveText('Open in Google Maps');
 
       const url = new URL(await link.getAttribute('href'));
       expect(url.hostname).toBe('www.google.com');
@@ -66,19 +62,21 @@ test('planner shows a live summary of the selected walking limits', async ({ pag
   state.assertClean();
 });
 
-test('curated and planned walks share the same accurate route copy', async ({ page }) => {
+test('curated privacy is distinct while planned itinerary remains unchanged', async ({ page }) => {
   const state = await isolateEmail(page);
   await page.goto('/tests/email/index.html');
   await page.getByTestId('card-tour-fixture-curated').click();
-  const curatedCopy = (await page.getByTestId('text-itinerary-privacy').innerText()).trim();
+  const dialog = page.getByTestId('dialog-tour-fixture-curated');
+  await expect(dialog).toContainText('Your location is shared only if you choose it');
+  await expect(dialog).not.toContainText('Download shows');
   await page.getByTestId('button-dismiss-detail').click();
 
   await page.getByTestId('button-mode-nearby').click();
   await page.getByTestId('button-plan-route').click();
   await expect(page.getByTestId('text-plan-summary')).toContainText('700 m');
   const plannedCopy = (await page.getByTestId('text-itinerary-privacy').innerText()).trim();
-  expect(plannedCopy).toBe(curatedCopy);
   expect(plannedCopy).toContain('which may include GPS');
+  expect(plannedCopy).toContain('not your file or stop stories');
   state.assertClean();
 });
 

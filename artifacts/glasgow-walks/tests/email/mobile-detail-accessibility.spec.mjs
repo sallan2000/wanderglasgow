@@ -71,7 +71,7 @@ test('mobile route controls precede the map and retain routing disclosure', asyn
   await page.goto('/tests/email/index.html');
   await page.getByTestId('card-tour-fixture-curated').click();
   const dialog = page.getByTestId('dialog-tour-fixture-curated');
-  await expect(dialog).toContainText('Routing sends the tour stops—and your coordinates only if you use GPS');
+  await expect(dialog).toContainText('Your location is shared only if you choose it');
   expect(await dialog.evaluate(el => {
     const actions = el.querySelector('[data-testid="button-start-walking-route"]');
     const map = el.querySelector('[data-testid="map-tour"]');
