@@ -468,10 +468,10 @@ button { cursor: pointer; }
 .nav-pill { border:1px solid var(--ink)!important;border-radius:30px!important;padding:11px 17px!important;color:var(--ink)!important; }
 .hero { display:grid;grid-template-columns:1fr .85fr;min-height:550px;padding:74px clamp(20px,8vw,120px) 66px;gap:55px;position:relative; }
 .hero-copy { align-self:center;max-width:590px;position:relative;z-index:1; }
-.eyebrow { font:500 11px var(--app-font-mono);text-transform:uppercase;letter-spacing:.13em;color:var(--orange-strong);display:flex;gap:10px;align-items:center; }
+.eyebrow { font:500 11px var(--app-font-mono);text-transform:uppercase;letter-spacing:.13em;color:var(--ink-soft);display:flex;gap:10px;align-items:center; }
 .eyebrow:before { content:"";width:26px;height:1px;background:currentColor; }
 .hero h1 { font:600 clamp(52px,7vw,96px)/.98 var(--app-font-serif);letter-spacing:-.065em;margin:25px 0 23px;max-width:650px; }
-.hero h1 em { color:var(--orange);font-weight:600; }
+
 .hero-copy p { max-width:440px;font-size:16px;line-height:1.7;color:var(--ink-soft);margin:0 0 30px; }
 .hero-actions { display:flex;align-items:center;gap:16px;flex-wrap:wrap; }
 .hero-cta-compact { display:none; }
@@ -513,19 +513,20 @@ a.button-secondary { text-decoration:none; }
 .tour-list {display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;}
 .tour-card {background:var(--paper);border:1px solid #ded8ca;padding:23px;display:grid;grid-template-columns:1fr auto;gap:12px;cursor:pointer;transition:transform .2s,border-color .2s;position:relative;}
 .tour-card:hover{transform:translateY(-3px);border-color:var(--orange)}
-.tour-kicker{font:10px var(--app-font-mono);text-transform:uppercase;letter-spacing:.11em;color:var(--orange-strong);margin-bottom:13px}
+.tour-kicker{font:10px var(--app-font-mono);text-transform:uppercase;letter-spacing:.11em;color:var(--ink-soft);margin-bottom:13px}
 .tour-card h3{font:600 27px/1.05 var(--app-font-serif);letter-spacing:-.04em;margin:0 0 11px;max-width:330px}
 .tour-card p{font-size:13px;line-height:1.55;color:var(--ink-soft);margin:0;max-width:370px}
 .tour-meta{display:flex;gap:15px;flex-wrap:wrap;margin-top:21px;font:11px var(--app-font-mono);color:var(--ink-soft)}
 .tour-arrow{width:37px;height:37px;border:1px solid var(--line);border-radius:50%;display:grid;place-items:center;color:var(--ink);align-self:start}
 .tour-number{position:absolute;right:24px;bottom:20px;font:11px var(--app-font-mono);color:var(--ink-soft)}
-.nearby-panel {background:var(--lime);padding:38px clamp(20px,8vw,120px);display:grid;grid-template-columns:1fr auto;gap:25px;align-items:center;}
+.nearby-panel {background:#e4e8de;padding:38px clamp(20px,8vw,120px);display:grid;grid-template-columns:1fr auto;gap:25px;align-items:center;}
 .nearby-panel h2{font:600 clamp(30px,4vw,45px)/1.05 var(--app-font-serif);letter-spacing:-.05em;margin:12px 0 9px;max-width:560px}
 .nearby-panel p{color:#465c4f;font-size:14px;margin:0;max-width:470px;line-height:1.6}
 .location-button{background:var(--orange-strong);border:0;color:#fff7e8;padding:16px 20px;border-radius:4px;font-weight:700;min-width:194px;display:flex;justify-content:center;gap:10px;align-items:center}
+.nearby-panel .location-button{background:var(--ink);color:var(--paper)}
 .location-button:disabled{opacity:.65;cursor:wait}
-.nearby-results{grid-column:1/-1;border-top:1px solid #bacb7b;padding-top:18px;display:grid;gap:8px}
-.nearby-result{background:#edf3cc;border:0;text-align:left;padding:13px 16px;display:flex;justify-content:space-between;align-items:center;color:var(--ink);font-weight:700}
+.nearby-results{grid-column:1/-1;border-top:1px solid #b9c5b9;padding-top:18px;display:grid;gap:8px}
+.nearby-result{background:#f1f3ed;border:0;text-align:left;padding:13px 16px;display:flex;justify-content:space-between;align-items:center;color:var(--ink);font-weight:700}
 .nearby-result small{color:#586e5f}
 .geo-message{font-size:13px;color:#594d3c;background:#f4e8c0;padding:13px 16px}
 .detail-overlay{position:fixed;inset:0;background:#142b2790;z-index:1000;display:flex;justify-content:flex-end;backdrop-filter:blur(3px)}
@@ -709,7 +710,11 @@ a.button-secondary { text-decoration:none; }
     background: #2a241f;
   }
   .nearby-panel {
-    background: #2d3c30;
+    background: #303a33;
+  }
+  .nearby-panel .location-button {
+    background: var(--ink);
+    color: var(--paper);
   }
   .nearby-panel p {
     color: var(--ink-soft);

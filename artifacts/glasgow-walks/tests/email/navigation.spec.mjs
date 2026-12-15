@@ -41,6 +41,23 @@ test('hero map identifies its dashed path as illustrative', async ({ page }) => 
   state.assertClean();
 });
 
+test('homepage refinement keeps navigation and map labels on desktop and mobile', async ({ page }) => {
+  const state = await isolateEmail(page);
+  await page.goto('/tests/email/index.html');
+  for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 812 }]) {
+    await page.setViewportSize(viewport);
+    const heading = page.locator('.hero h1');
+    await expect(heading).toHaveText('Glasgow isbetter on foot.');
+    await expect(heading.locator('em')).toHaveCount(0);
+    await expect(page.locator('.hero-route-label')).toBeVisible();
+    await expect(page.locator('.hero-landmark-name')).toHaveCount(6);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(viewport.width);
+    await page.getByTestId('button-explore-walks').click();
+    await expect(page.locator('#walks h2')).toHaveText('Explore the walks.');
+  }
+  state.assertClean();
+});
+
 test('planner shows a live summary of the selected walking limits', async ({ page }) => {
   const state = await isolateEmail(page);
   await page.goto('/tests/email/index.html');
