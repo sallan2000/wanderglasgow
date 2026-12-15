@@ -98,7 +98,6 @@ export default function GoogleMapsNavigationLink({ points, testId, label = 'Dire
           </ol>
         </nav>
       )}
-      {compact && points.length >= 2 && <p>Google Maps may choose a different route.</p>}
     </div>
   );
 }

@@ -434,15 +434,15 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
           </div>}
           {routeSnapWarning && <div className="planner-msg" role="alert" data-testid="warning-route-snap">{routeSnapWarning}</div>}
           {routeAccuracy && <GpsAccuracyWarning accuracy={routeAccuracy.accuracy} onRetry={() => void beginRoute(true)} onChooseFixedStart={() => void beginRoute(false)} fixedStartLabel="Show walking route" />}
-          <p className="map-credit">Stops are sent to the walking route service. Your location is shared only if you choose it.</p>
+          <p className="map-credit">Stops are sent to the walking route service. Your location is shared only if you choose it. Google Maps may choose a different route.</p>
           <div className="route-actions">
             <button className="button-primary" onClick={() => beginRoute(false)} disabled={!mapLoaded || routeState === 'locating' || routeState === 'routing'} data-testid="button-route-tour-start">
               <Navigation size={16} /> {routeState === 'routing' ? 'Finding walking route…' : 'Show walking route'}
             </button>
             <GoogleMapsNavigationLink points={googleMapsPoints} testId="button-open-tour-navigation" label="Open in Google Maps" compact />
             <button className="button-secondary" onClick={() => beginRoute(true)} disabled={!mapLoaded || routeState === 'locating' || routeState === 'routing'} data-testid="button-start-walking-route">{routeState === 'locating' ? 'Requesting location…' : 'Start from my location'} <ArrowRight size={14} /></button>
-            <p className="map-credit">The route starts at the first stop unless you choose your location. Check opening hours and access locally.</p>
           </div>
+          <p className="map-credit">The route starts at the first stop unless you choose your location. Check opening hours and access locally.</p>
         </div>
 
         <div className="map-wrap">

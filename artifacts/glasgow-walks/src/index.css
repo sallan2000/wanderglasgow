@@ -542,7 +542,8 @@ a.button-secondary { text-decoration:none; }
 .map-status{position:absolute;z-index:500;top:12px;left:12px;background:var(--paper);padding:10px 12px;font:11px var(--app-font-mono);box-shadow:0 2px 10px #163a3220;max-width:calc(100% - 25px)}
 .map-credit{font:10px var(--app-font-mono);color:var(--ink-soft)}
 .routing-error{color:#a74630}
-.route-actions{display:flex;gap:10px;margin:18px 0 28px;flex-wrap:wrap}
+.route-actions{display:flex;align-items:flex-start;gap:10px;margin:18px 0 10px;flex-wrap:wrap}
+.route-actions > button,.route-actions .navigation-button{min-height:54px}
 .stops-heading{font:600 23px var(--app-font-serif);margin:28px 0 15px}
 .stop-row{display:grid;grid-template-columns:36px 1fr;gap:13px;padding:15px 0;border-bottom:1px solid var(--line)}
 .stop-num{width:30px;height:30px;border:1px solid var(--orange);border-radius:50%;display:grid;place-items:center;font:11px var(--app-font-mono);color:var(--orange-strong)}
