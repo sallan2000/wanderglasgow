@@ -40,7 +40,7 @@ export function DarkModeToggle({
       <button
         type="button"
         onClick={cycleTheme}
-        className="flex h-9 w-9 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
+        className="flex h-11 w-11 items-center justify-center rounded-md border border-border bg-background text-foreground hover:bg-accent hover:text-accent-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2"
         aria-label={`Switch to ${current === 'light' ? 'dark' : current === 'dark' ? 'system' : 'light'} mode`}
         aria-describedby="theme-storage-description"
         title="Change appearance mode"

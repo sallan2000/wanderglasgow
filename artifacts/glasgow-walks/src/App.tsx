@@ -204,7 +204,7 @@ function PublicApp() {
         <div className="tour-list">
           {!curated.loading && !curated.error && tourList.length === 0 && <p className="section-sub">There are no curated tours for this category yet. Build a walk from its published attractions instead.</p>}
           {tourList.map((tour, index) => (
-            <article className="tour-card" key={tour.id} role="button" tabIndex={0} onClick={() => setSelected(tour)} onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') setSelected(tour); }} data-testid={`card-tour-${tour.id}`}>
+            <article className="tour-card" key={tour.id} role="button" tabIndex={0} onClick={(event) => { event.currentTarget.focus(); setSelected(tour); }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setSelected(tour); } }} data-testid={`card-tour-${tour.id}`}>
               <div><div className="tour-kicker">{tour.theme} · STARTS AT {tour.start}</div><h3>{tour.title}</h3><p>{tour.subtitle}</p><div className="tour-meta"><span><RouteIcon size={13} /> {tour.distanceKm.toFixed(1)} km</span><span><Clock3 size={13} /> {tour.minutes} min</span><span>{tour.stops.length} stops</span></div></div>
               <span className="tour-arrow"><ArrowRight size={16} /></span><span className="tour-number">{String(index + 1).padStart(2, '0')}</span>
             </article>
@@ -229,7 +229,7 @@ function PublicApp() {
               document.getElementById('walks')?.scrollIntoView({ behavior: 'smooth' });
             }} fixedStartLabel="Browse walks by starting point" />}
             {nearby.map(({ tour, distance }) => (
-              <button className="nearby-result" key={tour.id} onClick={() => setSelected(tour)} data-testid={`nearby-tour-${tour.id}`}>
+              <button className="nearby-result" key={tour.id} onClick={(event) => { event.currentTarget.focus(); setSelected(tour); }} data-testid={`nearby-tour-${tour.id}`}>
                 <span>{tour.title}<small style={{ display: 'block', marginTop: 4, fontWeight: 400 }}>Starts at {tour.start}</small></span>
                 <span>{distance < 1 ? `${Math.round(distance * 1000)} m` : `${distance.toFixed(1)} km`} <ArrowRight size={14} /></span>
               </button>
@@ -264,10 +264,35 @@ function PublicApp() {
 }
 
 export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () => void; notify: (message: string) => void }) {
+  const drawerRef = useRef<HTMLElement>(null);
+  const closeRef = useRef<HTMLButtonElement>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+  useEffect(() => {
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const handleKey = (event: KeyboardEvent) => {
+      if (event.defaultPrevented) return;
+      if (event.key === 'Escape') {
+        if (event.target instanceof Element && event.target.closest('[data-testid="form-email-walk"]')) return;
+        event.preventDefault(); onCloseRef.current();
+      } else if (event.key === 'Tab') {
+        const items = Array.from(drawerRef.current?.querySelectorAll<HTMLElement>('a[href], button:not(:disabled), input:not(:disabled), select:not(:disabled), textarea:not(:disabled), iframe, [tabindex]:not([tabindex="-1"])') ?? [])
+          .filter(element => element.tabIndex >= 0 && element.getClientRects().length > 0 && getComputedStyle(element).visibility !== 'hidden');
+        const first = items[0], last = items[items.length - 1];
+        if (!first) { event.preventDefault(); return; }
+        if (event.shiftKey && (document.activeElement === first || !drawerRef.current?.contains(document.activeElement))) { event.preventDefault(); last.focus(); }
+        else if (!event.shiftKey && (document.activeElement === last || !drawerRef.current?.contains(document.activeElement))) { event.preventDefault(); first.focus(); }
+      }
+    };
+    document.addEventListener('keydown', handleKey);
+    closeRef.current?.focus();
+    return () => { document.removeEventListener('keydown', handleKey); if (opener?.isConnected) opener.focus(); };
+  }, []);
   const images = useCatalogueImages(true);
   const mapRef = useRef<HTMLDivElement>(null);
   const mapInstance = useRef<any>(null);
   const routeLayer = useRef<any>(null);
+  const routeActionsRef = useRef<HTMLDivElement>(null);
   const [mapLoaded, setMapLoaded] = useState(false);
   const [mapFailure, setMapFailure] = useState<'library' | 'construction' | null>(null);
   const [mapAttempt, setMapAttempt] = useState(0);
@@ -321,6 +346,10 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
   }, [tour, mapAttempt, tiles.attach]);
 
   const beginRoute = async (useGps = true) => {
+    // Leave space for the status inserted above the buttons and browser scroll anchoring.
+    if (drawerRef.current && routeActionsRef.current) {
+      drawerRef.current.scrollTo({ top: drawerRef.current.scrollTop + routeActionsRef.current.getBoundingClientRect().top - drawerRef.current.getBoundingClientRect().top - 100, behavior: 'instant' });
+    }
     const run = ++routeRun.current;
     routeAbort.current?.abort();
     const controller = new AbortController();
@@ -384,8 +413,8 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
 
   return (
     <div className="detail-overlay" data-testid="overlay-tour-detail">
-      <section className="detail-drawer" role="dialog" aria-modal="true" aria-labelledby="detail-title" data-testid={`dialog-tour-${tour.id}`}>
-        <div className="drawer-top"><button className="icon-button" onClick={onClose} aria-label="Close tour details" data-testid="button-dismiss-detail"><X size={18} /></button></div>
+      <section ref={drawerRef} className="detail-drawer" role="dialog" aria-modal="true" aria-labelledby="detail-title" data-testid={`dialog-tour-${tour.id}`}>
+        <div className="drawer-top"><button ref={closeRef} className="icon-button" onClick={onClose} aria-label="Close tour details" data-testid="button-dismiss-detail"><X size={18} /></button></div>
         <div className="eyebrow">{tour.theme} walk · starts at {tour.start}</div>
         <h2 id="detail-title">{tour.title}</h2>
         <div className="drawer-summary">{tour.subtitle} Follow a considered route through real Glasgow places, with room to pause and look around.</div>
@@ -393,32 +422,37 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
         <EmailWalk walk={curatedEmailWalk(tour)} title={tour.title} />
         <ItineraryActions itinerary={curatedItinerary(tour)} />
 
-        <div className="map-wrap">
-          {!mapLoaded && !mapFailure && <div className="map-loading" role="status" data-testid="status-map-loading">Loading the interactive map…</div>}
-          <div className="map-canvas" ref={mapRef} data-testid="map-tour" />
-          {(routeState === 'locating' || routeState === 'routing') && <div className="map-status" role="status" data-testid="status-route-loading">{routeState === 'locating' ? 'Waiting for your location permission…' : 'Finding a route on the walking network…'}</div>}
-          {routeInfo && <div className="map-status" data-testid="status-route-ready">{routeInfo}</div>}
-          {routeError && routeState === 'error' && <div className="map-status routing-error" role="alert" data-testid="status-route-error">{routeError}</div>}
-        </div>
-        {routeSnapWarning && <div className="planner-msg" role="alert" data-testid="warning-route-snap">{routeSnapWarning}</div>}
-        {routeAccuracy && <GpsAccuracyWarning accuracy={routeAccuracy.accuracy} onRetry={() => void beginRoute(true)} onChooseFixedStart={() => void beginRoute(false)} fixedStartLabel="Route from tour start" />}
-        {routeState === 'ready' && <p className="planner-note">Gaps from requested locations to the network are not included in the distance or checked for walkability. Check access locally.</p>}
-        {mapFailure && <div className="planner-msg" role="alert" data-testid="status-tour-map-error">
-          {mapFailure === 'library' ? 'The map library or styles could not load. Check your connection.' : 'The interactive map could not be initialized. This is not a background-tile failure.'} The ordered stop list remains available below.
-          <div style={{ marginTop: 10 }}><button type="button" className="chip" onClick={() => setMapAttempt(n => n + 1)} data-testid="button-tour-map-retry">Retry map</button></div>
-        </div>}
-        {mapLoaded && <MapTileNotice tiles={tiles} preserved="Your stop markers and any calculated walking route remain on the map. Routing and the stop list are still available." testId="tour-map" />}
-        <div className="map-credit">Map tiles © OpenStreetMap contributors · The dashed overview line is a stop-order guide, not pedestrian routing.</div>
-        <div className="route-actions">
-          <button className="button-primary" onClick={() => beginRoute(true)} disabled={!mapLoaded || routeState === 'locating' || routeState === 'routing'} data-testid="button-start-walking-route">
-            <Navigation size={16} /> {routeState === 'locating' ? 'Requesting location…' : routeState === 'routing' ? 'Finding walking route…' : routeState === 'ready' ? 'Refresh walking route' : 'Start walking route'}
-          </button>
-          <button className="button-secondary" onClick={() => beginRoute(false)} disabled={!mapLoaded || routeState === 'locating' || routeState === 'routing'} data-testid="button-route-tour-start">Route from tour start <ArrowRight size={14} /></button>
-          <p className="map-credit">Routing sends the tour stops—and your coordinates only if you use GPS—to the independent OpenStreetMap walking service. Opening hours and access can change; check locally before entering attractions.</p>
+        <div ref={routeActionsRef}>
+          <div role="status" aria-live="polite" aria-atomic="true">
+            {(routeState === 'locating' || routeState === 'routing') && <p className="planner-note" data-testid="status-route-loading">{routeState === 'locating' ? 'Waiting for your location permission…' : 'Finding a route on the walking network…'}</p>}
+            {routeState === 'ready' && routeInfo && <p className="planner-note" data-testid="status-route-ready">{routeInfo}</p>}
+          </div>
+          {routeError && routeState === 'error' && <div className="planner-msg" role="alert" data-testid="status-route-error">{routeError}</div>}
+          {mapFailure && <div className="planner-msg" role="alert" data-testid="status-tour-map-error">
+            {mapFailure === 'library' ? 'The map library or styles could not load. Check your connection.' : 'The interactive map could not be initialized. This is not a background-tile failure.'} The ordered stop list remains available below.
+            <div style={{ marginTop: 10 }}><button type="button" className="chip" onClick={() => setMapAttempt(n => n + 1)} data-testid="button-tour-map-retry">Retry map</button></div>
+          </div>}
+          {routeSnapWarning && <div className="planner-msg" role="alert" data-testid="warning-route-snap">{routeSnapWarning}</div>}
+          {routeAccuracy && <GpsAccuracyWarning accuracy={routeAccuracy.accuracy} onRetry={() => void beginRoute(true)} onChooseFixedStart={() => void beginRoute(false)} fixedStartLabel="Route from tour start" />}
+          <div className="route-actions">
+            <button className="button-primary" onClick={() => beginRoute(true)} disabled={!mapLoaded || routeState === 'locating' || routeState === 'routing'} data-testid="button-start-walking-route">
+              <Navigation size={16} /> {routeState === 'locating' ? 'Requesting location…' : routeState === 'routing' ? 'Finding walking route…' : routeState === 'ready' ? 'Refresh walking route' : 'Start walking route'}
+            </button>
+            <button className="button-secondary" onClick={() => beginRoute(false)} disabled={!mapLoaded || routeState === 'locating' || routeState === 'routing'} data-testid="button-route-tour-start">Route from tour start <ArrowRight size={14} /></button>
+            <p className="map-credit">Routing sends the tour stops—and your coordinates only if you use GPS—to the independent OpenStreetMap walking service. Opening hours and access can change; check locally before entering attractions.</p>
+          </div>
         </div>
         <div className="route-actions">
           <GoogleMapsNavigationLink points={googleMapsPoints} testId="button-open-tour-navigation" />
         </div>
+
+        <div className="map-wrap">
+          {!mapLoaded && !mapFailure && <div className="map-loading" role="status" data-testid="status-map-loading">Loading the interactive map…</div>}
+          <div className="map-canvas" ref={mapRef} data-testid="map-tour" />
+        </div>
+        {routeState === 'ready' && <p className="planner-note">Gaps from requested locations to the network are not included in the distance or checked for walkability. Check access locally.</p>}
+        {mapLoaded && <MapTileNotice tiles={tiles} preserved="Your stop markers and any calculated walking route remain on the map. Routing and the stop list are still available." testId="tour-map" />}
+        <div className="map-credit">Map tiles © OpenStreetMap contributors · The dashed overview line is a stop-order guide, not pedestrian routing.</div>
         <h3 className="stops-heading">Your stops, in order</h3>
         {tour.stops.map((stop, index) => (
           <article className="stop-row" key={stop.name} data-testid={`stop-${tour.id}-${index + 1}`}>

@@ -82,7 +82,7 @@ test('curated and planned walks share the same accurate route copy', async ({ pa
   state.assertClean();
 });
 
-test('curated walk details stay open until an explicit close button is used', async ({ page }) => {
+test('curated walk details close with Escape or an explicit close button', async ({ page }) => {
   const state = await isolateEmail(page);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.goto('/tests/email/index.html');
@@ -94,11 +94,10 @@ test('curated walk details stay open until an explicit close button is used', as
   await expect(page.getByTestId('button-close-detail')).toHaveCount(0);
 
   await page.getByTestId('overlay-tour-detail').click({ position: { x: 10, y: 10 } });
-  await page.keyboard.press('Escape');
   await expect(drawer).toBeVisible();
-
-  await page.getByTestId('button-dismiss-detail').click();
+  await page.keyboard.press('Escape');
   await expect(drawer).toHaveCount(0);
+  await expect(page.getByTestId('card-tour-fixture-curated')).toBeFocused();
 
   await page.getByTestId('card-tour-fixture-curated').click();
   const reopenedDrawer = page.getByTestId('dialog-tour-fixture-curated');

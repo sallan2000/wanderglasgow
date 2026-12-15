@@ -203,6 +203,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
     : startingAreas.areas.find(area => area.id === start)?.name ?? 'Choose a starting point';
   const searchDistanceLabel = radius === 10 ? 'Up to 10 km on foot' : `Within ${radius} km on foot`;
   const stopTargetLabel = maxStops === 'as-many-as-fit' ? 'As many as fit (6+)' : `Up to ${maxStops}`;
+  const earlyStopLabel = maxStops === 1 ? 'Up to 1 stop' : `${stopTargetLabel} stops`;
 
   const finalStop = plan && Array.isArray(plan.stops) && plan.stops.length > 0
     ? plan.stops[plan.stops.length - 1]
@@ -213,6 +214,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
       <div className="eyebrow">Out in Glasgow right now?</div>
       <h2>Plan a walk from where you are.</h2>
       <p className="planner-lead">Choose one or more categories, or take in everything nearby. We build a route on real pedestrian paths that visits as many sights as fit, with minimised avoidable backtracking.</p>
+      {plan && status === 'ready' && <p><a className="planner-shortcut" href="#planned-walk-map">Skip to your walk map</a></p>}
 
       <div className="mode-grid" role="group" aria-label="Choose how to explore">
         <button className={`mode-card${mode === 'theme' ? ' active' : ''}`} aria-pressed={mode === 'theme'} onClick={() => change(() => setMode('theme'))} data-testid="button-mode-theme">
@@ -248,6 +250,19 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
             {startingAreas.notice && <p className="planner-note" role="status" data-testid="status-starting-areas-notice">{startingAreas.notice}</p>}
             {!startingAreas.loading && !startingAreas.error && startingAreas.areas.length === 0 && <p className="planner-note">No saved starting points are available. Use My location to plan with GPS.</p>}
             {!startingAreas.loading && !startingAreas.error && start !== 'gps' && !startReady && <p className="planner-msg" role="alert">Your selected starting area was removed. Choose another starting point.</p>}
+          </div>
+          <div>
+            <p className="planner-note">Current settings: {searchDistanceLabel}; {defaultWalkLimitKm(radius)} km maximum walk; {earlyStopLabel}; {accessPreference === 'step-free' ? 'recorded step-free entrances only' : 'all entrance types'}. Change these settings below if you wish.</p>
+            <p className="planner-note">Planning with My location requests your location. Start and attraction coordinates are sent to an independent walking service. <a className="planner-shortcut" href="#planner-privacy">Privacy and distance details</a></p>
+            <button className="button-primary" disabled={!ready || busy} onClick={retry} data-testid="button-plan-route-early">
+              {start === 'gps' ? <LocateFixed size={16} /> : <Navigation size={16} />}
+              {status === 'locating' ? 'Finding your position…' : status === 'planning' ? 'Planning your walk…' : start === 'gps' ? 'Use my location and plan now' : 'Plan my walk now'}
+            </button>
+            <div aria-live="polite" aria-atomic="true" data-testid="status-planner-early">
+              {busy && <p className="planner-note">{status === 'locating' ? 'Waiting for your location permission…' : 'Planning your walk; this can take a few seconds.'}</p>}
+              {status === 'error' && <p className="planner-msg">{error} <a className="planner-shortcut" href="#planner-error">View details and recovery options</a></p>}
+              {status === 'ready' && plan && <p className="planner-msg">Your walk is ready. <a className="planner-shortcut" href="#planned-walk-result">View your walk</a></p>}
+            </div>
           </div>
           <div>
             <span className="field-label" id="planner-radius-label">Attraction search distance</span>
@@ -295,7 +310,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
             </button>
           </div>
           {mode === 'theme' && themes.length === 0 && <p className="planner-note" data-testid="text-choose-theme">Choose at least one category to continue.</p>}
-          <p className="planner-note" data-testid="text-privacy">The total walk is limited to {defaultWalkLimitKm(radius)} km. Your location is requested only when you press the plan button with My location selected. To build the route, the start coordinates and attraction positions are sent to the independent OpenStreetMap walking service. They are never stored by this site. Walking distances and times exclude time spent at stops.</p>
+          <p className="planner-note" id="planner-privacy" tabIndex={-1} data-testid="text-privacy">The total walk is limited to {defaultWalkLimitKm(radius)} km. Your location is requested only when you press the plan button with My location selected. To build the route, the start coordinates and attraction positions are sent to the independent OpenStreetMap walking service. They are never stored by this site. Walking distances and times exclude time spent at stops.</p>
         </div>
       )}
 
@@ -308,7 +323,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
         {catalogueNotice && <p className="planner-msg" role="status" data-testid="status-catalogue-notice">{catalogueNotice}</p>}
         {busy && <div className="planner-msg loading" data-testid="status-planner-loading">{status === 'locating' ? 'Waiting for your location permission…' : 'Comparing matching sights and finding the shortest stop order. The public walking service is rate limited, so this can take a few seconds.'}</div>}
         {status === 'error' && (
-          <div className="planner-msg" role="alert" data-testid="status-planner-error">
+          <div className="planner-msg" role="alert" id="planner-error" tabIndex={-1} data-testid="status-planner-error">
             {error}
             {walkPlanningError instanceof WalkPlanningError && recoveryActions.length > 0 && (
               <PlannerRecoveryPanel
@@ -322,7 +337,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
       </div>
 
       {plan && Array.isArray(plan.stops) && plan.stops.length > 0 && status === 'ready' && (
-        <div className="plan-result" data-testid="result-plan">
+        <div className="plan-result" id="planned-walk-result" tabIndex={-1} data-testid="result-plan">
           <div>
             <div className="plan-summary" data-testid="text-plan-summary">
               <span>{Array.isArray(plan.theme) ? `Categories: ${plan.theme.join(', ')}` : plan.theme === 'All' ? 'All categories' : `Category: ${plan.theme}`}</span>
@@ -330,6 +345,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
               <span>{fmtKm(plan.distanceMeters)} walking</span>
               <span>about {Math.ceil(plan.durationSeconds / 60)} min, excluding stops</span>
             </div>
+            <p><a className="planner-shortcut" href="#planned-walk-map">Skip to your walk map</a></p>
             <div className="plan-start-finish" data-testid="text-plan-start-finish">
               <div className="plan-start-finish-row">
                 <dt className="start-finish-kicker">Start</dt>
@@ -363,7 +379,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
             {plan.tableSnapWarning && <p className="planner-msg" role="alert" data-testid="warning-plan-table-snap">{plan.tableSnapWarning}</p>}
             <p className="planner-note" data-testid="text-plan-disclaimer">This is the shortest stop order using the walking service’s current distances, for as many stops as fit your settings. There is no forced return to the start. Gaps from requested locations to the network are not included in the distance or checked for walkability. Dead ends and access routes can still require retracing; the walking service’s paths are not guaranteed to be the shortest possible streets. Check opening hours and access locally.</p>
           </div>
-          <div>
+          <div id="planned-walk-map" tabIndex={-1} aria-label="Your walk map">
             {mapStatus === 'loading' && <p className="planner-note" role="status" data-testid="status-plan-map-loading">Loading the interactive map…</p>}
             {mapStatus === 'error' && <div className="planner-msg" role="alert" data-testid="status-plan-map-error">
               {mapFailure === 'library'
