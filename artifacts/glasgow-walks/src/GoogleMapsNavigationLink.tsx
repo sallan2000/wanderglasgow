@@ -11,6 +11,8 @@ import {
 type Props = {
   points: NavigationPoint[];
   testId: string;
+  label?: string;
+  compact?: boolean;
 };
 
 function pointLabel(point: NavigationPoint, index: number, lastIndex: number): string {
@@ -29,7 +31,7 @@ function isMobileDevice(): boolean {
     || (browserNavigator.platform === 'MacIntel' && browserNavigator.maxTouchPoints > 1);
 }
 
-export default function GoogleMapsNavigationLink({ points, testId }: Props) {
+export default function GoogleMapsNavigationLink({ points, testId, label = 'Directions', compact = false }: Props) {
   const mobile = isMobileDevice();
   const maxWaypoints = mobile
     ? GOOGLE_MAPS_MOBILE_MAX_WAYPOINTS
@@ -41,13 +43,13 @@ export default function GoogleMapsNavigationLink({ points, testId }: Props) {
   const content = (
     <>
       <Navigation size={15} aria-hidden="true" />
-      Directions
+      {label}
     </>
   );
 
   return (
     <div className="google-maps-navigation">
-      {points.length >= 2 && <p>Google Maps calculates its own walking route between these stops; it may differ from the route shown here.</p>}
+      {!compact && points.length >= 2 && <p>Google Maps calculates its own walking route between these stops; it may differ from the route shown here.</p>}
       {href ? (
         <a
           className="button-secondary navigation-button"
@@ -72,6 +74,7 @@ export default function GoogleMapsNavigationLink({ points, testId }: Props) {
       ) : null}
       {segments.length > 0 && (
         <nav className="google-maps-route-segments" aria-label="Google Maps route parts" data-testid={`${testId}-segments`}>
+          {compact && <p>{label}</p>}
           <p>This route is split to fit Google Maps. Open each part in order; each starts where the last ends.</p>
           <ol>
             {segments.map((segment, index) => {
@@ -95,6 +98,7 @@ export default function GoogleMapsNavigationLink({ points, testId }: Props) {
           </ol>
         </nav>
       )}
+      {compact && points.length >= 2 && <p>Google Maps may choose a different route.</p>}
     </div>
   );
 }

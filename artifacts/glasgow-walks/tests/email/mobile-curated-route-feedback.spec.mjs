@@ -136,7 +136,7 @@ test('mobile GPS accuracy and distant snap warnings accompany route success', as
   await accuracy.getByRole('button', { name: 'Retry location' }).click();
   await expect.poll(() => requests.length).toBe(2);
   await expect(accuracy).toContainText('250 metres');
-  await accuracy.getByRole('button', { name: 'Route from tour start' }).click();
+  await accuracy.getByRole('button', { name: 'Show walking route' }).click();
   await expect(ready).toContainText('Walking route from the tour start');
   await expect(snap).toHaveCount(0);
   await expect(accuracy).toHaveCount(0);

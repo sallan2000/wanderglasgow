@@ -13,8 +13,7 @@ import { DarkModeToggle } from '@/components/DarkModeToggle';
 import { useCuratedWalks } from './hooks/use-curated-walks';
 import EmailWalk from './EmailWalk';
 import { curatedEmailWalk } from './walk-email';
-import ItineraryActions from './ItineraryActions';
-import { curatedItinerary } from './itinerary-snapshot';
+
 import { isTheme, readThemePersistence, setThemePersistence } from './lib/theme';
 import type { NavigationPoint } from './route-url';
 import { assessRouteSnap, snapWarning } from './route-snap';
@@ -345,7 +344,7 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
     return () => { active = false; clearTimeout(resize); detachTiles?.(); routeRun.current++; routeAbort.current?.abort(); if (mapInstance.current) { mapInstance.current.remove(); mapInstance.current = null; } };
   }, [tour, mapAttempt, tiles.attach]);
 
-  const beginRoute = async (useGps = true) => {
+  const beginRoute = async (useGps: boolean) => {
     // Leave space for the status inserted above the buttons and browser scroll anchoring.
     if (drawerRef.current && routeActionsRef.current) {
       drawerRef.current.scrollTo({ top: drawerRef.current.scrollTop + routeActionsRef.current.getBoundingClientRect().top - drawerRef.current.getBoundingClientRect().top - 100, behavior: 'instant' });
@@ -372,7 +371,7 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
       if (run !== routeRun.current) return;
       if (gpsPosition) setRouteAccuracy({ accuracy: gpsPosition.accuracy });
       if (useGps && distanceKm(position, firstStop) > 25) {
-        throw Object.assign(new Error('You appear to be outside Glasgow. Choose “Route from tour start” to plan the walk without your location.'), { code: 0 });
+        throw Object.assign(new Error('You appear to be outside Glasgow. Choose “Show walking route” to plan the walk without your location.'), { code: 0 });
       }
       setRouteState('routing');
       const stops = tour.stops.map((stop) => ({ lat: stop.lat, lon: stop.lon }));
@@ -400,10 +399,13 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
       const geoError = error as GeolocationPositionError & { code?: number };
       if (geoError.code === 1) {
         setRouteState('error');
-        setRouteError('Location permission was declined. No coordinates were saved. Choose “Route from tour start” to get a walking route without GPS.');
-      } else if (geoError.code === 2 || geoError.code === 3 || geoError.code === 0) {
+        setRouteError('Location permission was declined. No coordinates were saved. Choose “Show walking route” to get a route without GPS.');
+      } else if (geoError.code === 2 || geoError.code === 3) {
         setRouteState('error');
-        setRouteError(geoError.message || 'Current location is unavailable. Browse the stops below and start from the listed first stop.');
+        setRouteError('Current location is unavailable. Try “Start from my location” again or choose “Show walking route” without GPS.');
+      } else if (geoError.code === 0) {
+        setRouteState('error');
+        setRouteError(geoError.message);
       } else {
         setRouteState('error');
         setRouteError('The walking service could not provide a route just now. No pedestrian route has been drawn; please try again.');
@@ -417,12 +419,10 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
         <div className="drawer-top"><button ref={closeRef} className="icon-button" onClick={onClose} aria-label="Close tour details" data-testid="button-dismiss-detail"><X size={18} /></button></div>
         <div className="eyebrow">{tour.theme} walk · starts at {tour.start}</div>
         <h2 id="detail-title">{tour.title}</h2>
-        <div className="drawer-summary">{tour.subtitle} Follow a considered route through real Glasgow places, with room to pause and look around.</div>
+        <div className="drawer-summary">{tour.subtitle}</div>
         <div className="drawer-stats"><span><RouteIcon size={14} /> {tour.distanceKm.toFixed(1)} km approx.</span><span><Clock3 size={14} /> {tour.minutes} min walking</span><span><MapPin size={14} /> {tour.stops.length} stops</span></div>
-        <EmailWalk walk={curatedEmailWalk(tour)} title={tour.title} />
-        <ItineraryActions itinerary={curatedItinerary(tour)} />
-
         <div ref={routeActionsRef}>
+          <h3 className="stops-heading">Walking route</h3>
           <div role="status" aria-live="polite" aria-atomic="true">
             {(routeState === 'locating' || routeState === 'routing') && <p className="planner-note" data-testid="status-route-loading">{routeState === 'locating' ? 'Waiting for your location permission…' : 'Finding a route on the walking network…'}</p>}
             {routeState === 'ready' && routeInfo && <p className="planner-note" data-testid="status-route-ready">{routeInfo}</p>}
@@ -433,17 +433,16 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
             <div style={{ marginTop: 10 }}><button type="button" className="chip" onClick={() => setMapAttempt(n => n + 1)} data-testid="button-tour-map-retry">Retry map</button></div>
           </div>}
           {routeSnapWarning && <div className="planner-msg" role="alert" data-testid="warning-route-snap">{routeSnapWarning}</div>}
-          {routeAccuracy && <GpsAccuracyWarning accuracy={routeAccuracy.accuracy} onRetry={() => void beginRoute(true)} onChooseFixedStart={() => void beginRoute(false)} fixedStartLabel="Route from tour start" />}
+          {routeAccuracy && <GpsAccuracyWarning accuracy={routeAccuracy.accuracy} onRetry={() => void beginRoute(true)} onChooseFixedStart={() => void beginRoute(false)} fixedStartLabel="Show walking route" />}
+          <p className="map-credit">Stops are sent to the walking route service. Your location is shared only if you choose it.</p>
           <div className="route-actions">
-            <button className="button-primary" onClick={() => beginRoute(true)} disabled={!mapLoaded || routeState === 'locating' || routeState === 'routing'} data-testid="button-start-walking-route">
-              <Navigation size={16} /> {routeState === 'locating' ? 'Requesting location…' : routeState === 'routing' ? 'Finding walking route…' : routeState === 'ready' ? 'Refresh walking route' : 'Start walking route'}
+            <button className="button-primary" onClick={() => beginRoute(false)} disabled={!mapLoaded || routeState === 'locating' || routeState === 'routing'} data-testid="button-route-tour-start">
+              <Navigation size={16} /> {routeState === 'routing' ? 'Finding walking route…' : 'Show walking route'}
             </button>
-            <button className="button-secondary" onClick={() => beginRoute(false)} disabled={!mapLoaded || routeState === 'locating' || routeState === 'routing'} data-testid="button-route-tour-start">Route from tour start <ArrowRight size={14} /></button>
-            <p className="map-credit">Routing sends the tour stops—and your coordinates only if you use GPS—to the independent OpenStreetMap walking service. Opening hours and access can change; check locally before entering attractions.</p>
+            <GoogleMapsNavigationLink points={googleMapsPoints} testId="button-open-tour-navigation" label="Open in Google Maps" compact />
+            <button className="button-secondary" onClick={() => beginRoute(true)} disabled={!mapLoaded || routeState === 'locating' || routeState === 'routing'} data-testid="button-start-walking-route">{routeState === 'locating' ? 'Requesting location…' : 'Start from my location'} <ArrowRight size={14} /></button>
+            <p className="map-credit">The route starts at the first stop unless you choose your location. Check opening hours and access locally.</p>
           </div>
-        </div>
-        <div className="route-actions">
-          <GoogleMapsNavigationLink points={googleMapsPoints} testId="button-open-tour-navigation" />
         </div>
 
         <div className="map-wrap">
@@ -460,6 +459,7 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
             <div><h4>{stop.name}</h4><p>{stop.place} · {stop.story}</p><AttractionImage images={stop.attractionId ? images?.get(stop.attractionId) : undefined} retryToken={images} /></div>
           </article>
         ))}
+        <EmailWalk walk={curatedEmailWalk(tour)} title={tour.title} />
         <button
           type="button"
           className="button-secondary detail-close-bottom"

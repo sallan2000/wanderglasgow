@@ -26,7 +26,7 @@ test('curated walk retains ordered stops and directions when the map fails, with
   const dialog = page.getByTestId('dialog-tour-fixture-curated');
   await expect(page.getByTestId('status-tour-map-error')).toBeVisible();
   await expect(dialog.locator('article h4')).toHaveText(['Fixture first sight', 'Fixture second sight']);
-  await expectDirections(page.getByTestId('button-open-itinerary-navigation'), '55.864200,-4.251800', '55.865100,-4.256000');
+  await expect(page.getByTestId('button-open-itinerary-navigation')).toHaveCount(0);
   await expectDirections(page.getByTestId('button-open-tour-navigation'), '55.864200,-4.251800', '55.865100,-4.256000');
   await expect(dialog.getByTestId('button-email-walk')).toBeVisible();
   await expectNoExportControls(dialog);
@@ -69,7 +69,7 @@ test('mobile directions are keyboard-focusable and walk details do not overflow'
   await page.goto('/tests/email/index.html');
   await page.getByTestId('card-tour-fixture-curated').click();
   const dialog = page.getByTestId('dialog-tour-fixture-curated');
-  const link = page.getByTestId('button-open-itinerary-navigation');
+  const link = page.getByTestId('button-open-tour-navigation');
   await link.focus();
   await expect(link).toBeFocused();
   await expectDirections(link, '55.864200,-4.251800', '55.865100,-4.256000');

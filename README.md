@@ -19,11 +19,11 @@ There is no visitor registration, personal walk library, automatic itinerary sav
 ### Browse a curated walk
 
 1. Choose **Curated tours**, or scroll to the curated-walk cards.
-2. Category buttons filter the curated list and also open the planner with that category selected. **Show all walks** clears the curated-list filter.
-3. Open a walk card to see its title, subtitle, category, listed start, approximate distance, walking time, ordered stop stories and interactive map.
-4. Choose **Start walking route** to request your location and draw a pedestrian route from it through the listed stops. If you are more than 25 km from the first stop, use the non-GPS option instead.
-5. Choose **Route from tour start** to calculate a route from the first stop without sharing your GPS position.
-6. Close the detail drawer using **All walks**, the close button, Escape, or the background outside it.
+2. Category buttons filter the curated list. **Show all walks** clears the filter; the separate planner action can use the selected category.
+3. Open a walk card to see its starting point, approximate distance and time, map and ordered stop stories.
+4. Choose **Show walking route** to calculate a route from the first stop without using your location. To include a route from where you are, choose **Start from my location** and allow location access. If you are more than 25 km from the first stop, use the non-GPS option instead.
+5. Choose **Open in Google Maps** for directions in Google Maps. Its route may differ from the one shown here; longer walks may be split into parts.
+6. Close the detail drawer using a close button or Escape.
 
 The curated stop order is editorial: requesting a route does not optimise or reorder it. Displayed walking times exclude time at attractions. A failed map/routing service does not prevent reading stop stories; retries are offered rather than drawing an invented walking route.
 

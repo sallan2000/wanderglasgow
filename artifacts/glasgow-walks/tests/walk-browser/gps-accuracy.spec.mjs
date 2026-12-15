@@ -77,11 +77,11 @@ test('curated route retry and tour-start fallback replace GPS state', async ({ p
   await expect(page.getByTestId('status-route-ready')).toContainText('your location');
   await expect(page.getByTestId('gps-accuracy-warning')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Retry location' })).toBeVisible();
-  await expect(page.getByTestId('gps-accuracy-warning').getByRole('button', { name: 'Route from tour start' })).toBeVisible();
+  await expect(page.getByTestId('gps-accuracy-warning').getByRole('button', { name: 'Show walking route' })).toBeVisible();
   await page.getByRole('button', { name: 'Retry location' }).click();
   await page.evaluate(() => window.resolveGps(1, null));
   await expect(page.getByTestId('gps-accuracy-warning')).toContainText('not been verified');
-  await page.getByTestId('gps-accuracy-warning').getByRole('button', { name: 'Route from tour start' }).click();
+  await page.getByTestId('gps-accuracy-warning').getByRole('button', { name: 'Show walking route' }).click();
   await expect(page.getByTestId('status-route-ready')).toContainText('the tour start');
   await expect(page.getByTestId('gps-accuracy-warning')).toHaveCount(0);
   state.assertClean();
