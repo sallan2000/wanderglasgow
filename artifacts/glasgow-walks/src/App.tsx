@@ -144,15 +144,15 @@ function PublicApp() {
       <section className="hero" id="top">
         <div className="hero-copy">
           <div className="eyebrow">Your city guide, on foot</div>
-          <h1>Glasgow is<br />better <em>on foot.</em></h1>
-          <p>Take the long way round. Find the stories tucked between the big sights, with a curated walk for whatever you’re curious about.</p>
+          <h1>Glasgow is<br />better on foot.</h1>
+          <p>Explore Glasgow’s places and stories on a curated walk, or plan a route around the things you want to see.</p>
           <div className="hero-actions">
             <button className="button-primary" onClick={() => document.getElementById('planner')?.scrollIntoView({ behavior: 'smooth' })} data-testid="button-plan-walk">
               <span className="hero-cta-wide">Plan a walk from where I am</span>
               <span className="hero-cta-compact">Plan my walk</span>
               <ArrowRight size={17} />
             </button>
-            <button className="button-secondary" onClick={() => document.getElementById('walks')?.scrollIntoView({ behavior: 'smooth' })} data-testid="button-explore-walks">Or browse curated tours <ArrowDown size={15} /></button>
+            <button className="button-secondary" onClick={() => document.getElementById('walks')?.scrollIntoView({ behavior: 'smooth' })} data-testid="button-explore-walks">Browse curated walks <ArrowDown size={15} /></button>
           </div>
           <div className="hero-footnote">MADE FOR WANDERING · NO APP REQUIRED</div>
         </div>
@@ -170,7 +170,7 @@ function PublicApp() {
 
       <section className="section" id="themes">
         <div className="section-head">
-          <div><div className="eyebrow">Pick your kind of Glasgow</div><h2>What brings you out?</h2></div>
+          <div><div className="eyebrow">Explore by interest</div><h2>Choose a category.</h2></div>
           <p className="section-sub">Choose an interest to explore matching curated tours, or build your own walk.</p>
         </div>
         {categoryList.loading && <p className="section-sub" role="status">Loading categories…</p>}
@@ -188,7 +188,7 @@ function PublicApp() {
 
       <section className="section tour-area" id="walks">
         <div className="section-head">
-          <div><div className="eyebrow">The good stuff is in between</div><h2>{activeTheme === 'All' ? 'Walks worth taking.' : `${activeTheme}, on foot.`}</h2></div>
+          <div><div className="eyebrow">Curated routes around Glasgow</div><h2>{activeTheme === 'All' ? 'Explore the walks.' : `${activeTheme} walks.`}</h2></div>
           <p className="section-sub">Distances and walking times follow the walking network and exclude time at stops. Open a walk for its sights and route.</p>
         </div>
         <div className="tour-toolbar">

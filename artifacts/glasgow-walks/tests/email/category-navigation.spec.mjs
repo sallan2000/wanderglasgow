@@ -18,7 +18,7 @@ for (const viewport of [{ width: 1280, height: 900 }, { width: 375, height: 812 
     await page.getByTestId('button-mode-nearby').click();
     await page.getByTestId('filter-theme-history').click();
     await expect(page.getByTestId('filter-theme-history')).toHaveAttribute('aria-pressed', 'true');
-    await expect(page.locator('#walks h2')).toHaveText('History, on foot.');
+    await expect(page.locator('#walks h2')).toHaveText('History walks.');
     await expect(page.getByTestId('card-tour-fixture-curated')).toBeVisible();
     await expect(page.getByTestId('button-mode-nearby')).toHaveAttribute('aria-pressed', 'true');
     expect(await page.evaluate(() => window.lastSectionScrolled)).toBe('walks');

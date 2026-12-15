@@ -97,7 +97,7 @@ export default function GlasgowHeroMap() {
             <span className={`hero-landmark-name label-${place.label}`}>{place.name}</span>
           </div>;
         })}
-        <div className="hero-map-tag"><span /> CENTRAL GLASGOW <i>55.86° N</i></div>
+
       </div>
     </div>
   );
