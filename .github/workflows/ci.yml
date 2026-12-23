@@ -39,6 +39,8 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm run typecheck
+      - run: pnpm run lint
+      - run: pnpm run format:check
       - name: Test browser-suite wrapper
         run: python3 artifacts/glasgow-walks/tests/test-browser-wrapper.py
       - name: Test development server security

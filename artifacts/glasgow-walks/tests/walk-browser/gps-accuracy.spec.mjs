@@ -122,3 +122,34 @@ test('poor estimated accuracy offers retry and fixed-start actions', async ({ pa
   });
   expect(states).toEqual([false, false, false, false, false, false, false, true]);
 });
+
+test('nearby reranks refreshed walks without requesting location again', async ({ page }) => {
+  const state = await openApp(page);
+  await page.getByTestId('button-find-nearby').click();
+  await page.evaluate(() => window.resolveGps(0, 20));
+  await expect(page.getByTestId('nearby-tour-fixture-curated')).toBeVisible();
+  state.refreshWalks = ([walk]) => [walk, {
+    ...walk, id: 'new-walk', title: 'A closer walk',
+    stops: [{ ...walk.stops[0], lat: 55.8625, lon: -4.249 }, walk.stops[1]],
+  }];
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.locator('.nearby-result').first()).toContainText('A closer walk');
+  state.refreshWalks = () => [];
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByTestId('status-location')).toContainText('no curated walks');
+  await expect(page.locator('.nearby-result')).toHaveCount(0);
+  expect(await page.evaluate(() => window.gpsCalls.length)).toBe(1);
+  state.assertClean();
+});
+
+test('curated route rejects missing duration before rendering metrics', async ({ page }) => {
+  const state = await openApp(page);
+  await page.route('**/routed-foot/route/**', route => route.fulfill({ json: {
+    code: 'Ok', routes: [{ distance: 100, geometry: { type: 'LineString', coordinates: [[-4, 55], [-4, 56]] } }],
+  } }));
+  await page.getByTestId('card-tour-fixture-curated').click();
+  await page.getByTestId('button-route-tour-start').click();
+  await expect(page.getByTestId('status-route-error')).toBeVisible();
+  await expect(page.getByTestId('status-route-ready')).toHaveCount(0);
+  state.assertClean();
+});

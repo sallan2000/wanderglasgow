@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { ArrowDown, ArrowRight, Clock3, LocateFixed, MapPin, Navigation, Route as RouteIcon, X } from 'lucide-react';
-import { loadLeaflet, getPositionWithAccuracy } from './browser-helpers';
+import equal from 'fast-deep-equal';
+import { useNearbyTours } from './hooks/use-nearby-tours';
+import { useTourRoute } from './hooks/use-tour-route';
 import { GpsAccuracyWarning } from './GpsAccuracyWarning';
-import { MapTileNotice, useMapTiles } from './map-tiles';
+import { MapTileNotice } from './map-tiles';
 import GlasgowHeroMap from './GlasgowHeroMap';
 import WalkPlanner from './WalkPlanner';
 import AdminPortal from './AdminPortal';
@@ -16,7 +18,7 @@ import { curatedEmailWalk } from './walk-email';
 
 import { isTheme, readThemePersistence, setThemePersistence } from './lib/theme';
 import type { NavigationPoint } from './route-url';
-import { assessRouteSnap, snapWarning } from './route-snap';
+
 import GoogleMapsNavigationLink from './GoogleMapsNavigationLink';
 import AttractionImage, { useCatalogueImages } from './AttractionImage';
 import CategoryImages, { useCategoryImages } from './CategoryImages';
@@ -27,25 +29,6 @@ const themeCount = (theme: Theme, tours: Tour[]) => {
   return count ? `${String(count).padStart(2, '0')} CURATED WALKS` : 'NO CURATED WALKS';
 };
 
-type Position = { lat: number; lon: number };
-type GeoStatus = 'idle' | 'loading' | 'success' | 'denied' | 'unavailable' | 'error';
-
-
-function distanceKm(a: Position, b: Position) {
-  const radians = (degrees: number) => degrees * Math.PI / 180;
-  const dLat = radians(b.lat - a.lat);
-  const dLon = radians(b.lon - a.lon);
-  const value = Math.sin(dLat / 2) ** 2 + Math.cos(radians(a.lat)) * Math.cos(radians(b.lat)) * Math.sin(dLon / 2) ** 2;
-  return 6371 * 2 * Math.atan2(Math.sqrt(value), Math.sqrt(1 - value));
-}
-
-function locationMessage(status: GeoStatus, message: string) {
-  if (status === 'denied') return 'Location permission was declined. No coordinates were saved. Choose any walk below to browse its stops and map.';
-  if (status === 'unavailable') return 'Your position could not be found. Check your device location settings, or browse walks by their listed starting point.';
-  if (status === 'error') return message || 'Location could not be checked. You can still explore all walks without it.';
-  return message;
-}
-
 function PublicApp() {
   const { theme: preferredTheme } = useTheme();
   const [rememberTheme, setRememberTheme] = useState(readThemePersistence);
@@ -53,20 +36,13 @@ function PublicApp() {
   const categoryImages = useCategoryImages(categoryList.categories);
   const curated = useCuratedWalks();
   const tours = curated.walks;
-  const toursRef = useRef(tours);
-  toursRef.current = tours;
   const [activeTheme, setActiveTheme] = useState<Theme | 'All'>('All');
   const [plannerEntry, setPlannerEntry] = useState<{ mode: 'theme' | 'nearby'; theme?: Theme } | null>(null);
   const [selected, setSelected] = useState<Tour | null>(null);
-  const [geoStatus, setGeoStatus] = useState<GeoStatus>('idle');
-  const [nearby, setNearby] = useState<{ tour: Tour; distance: number }[]>([]);
-  const [geoMessage, setGeoMessage] = useState('');
-  const [nearbyAccuracy, setNearbyAccuracy] = useState<{ accuracy: number | null } | null>(null);
-  const nearbyRun = useRef(0);
-  useEffect(() => () => { nearbyRun.current++; }, []);
+  const { geoStatus, nearbyAccuracy, nearby, geoMessage, nearbyRef, requestNearby, clearNearby } = useNearbyTours(tours);
   const [toast, setToast] = useState('');
   const tourList = useMemo(() => tours.filter((tour) => activeTheme === 'All' || tour.theme === activeTheme), [activeTheme, tours]);
-  const nearbyRef = useRef<HTMLDivElement>(null);
+
 
   const handleRememberThemeChange = (remember: boolean) => {
     setRememberTheme(remember);
@@ -77,44 +53,13 @@ function PublicApp() {
     setSelected(current => {
       if (!current) return null;
       const next = tours.find(tour => tour.id === current.id);
-      return next && JSON.stringify(next) === JSON.stringify(current) ? current : next ?? null;
+      return next && equal(next, current) ? current : next ?? null;
     });
-    setNearby(current => current.filter(item => {
-      const next = tours.find(tour => tour.id === item.tour.id);
-      return next && JSON.stringify(next) === JSON.stringify(item.tour);
-    }));
   }, [tours]);
 
   const notify = (message: string) => {
     setToast(message);
     window.setTimeout(() => setToast(''), 3800);
-  };
-
-  const requestNearby = async () => {
-    const run = ++nearbyRun.current;
-    setGeoStatus('loading');
-    setNearby([]);
-    setGeoMessage('');
-    setNearbyAccuracy(null);
-    try {
-      const position = await getPositionWithAccuracy();
-      if (run !== nearbyRun.current) return;
-      const ranked = toursRef.current.map((tour) => ({
-        tour,
-        distance: distanceKm(position, { lat: tour.stops[0].lat, lon: tour.stops[0].lon }),
-      })).sort((a, b) => a.distance - b.distance).slice(0, 3);
-      setNearby(ranked);
-      setNearbyAccuracy({ accuracy: position.accuracy });
-      setGeoStatus('success');
-      setGeoMessage('Closest starting points, shown by straight-line distance rather than walking distance. Your coordinates stay on this device.');
-      window.setTimeout(() => nearbyRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }), 50);
-    } catch (error) {
-      if (run !== nearbyRun.current) return;
-      const geoError = error as GeolocationPositionError & { code?: number };
-      const status: GeoStatus = geoError.code === 1 ? 'denied' : geoError.code === 2 || geoError.code === 3 ? 'unavailable' : 'error';
-      setGeoStatus(status);
-      setGeoMessage(locationMessage(status, geoError.message));
-    }
   };
 
   useEffect(() => {
@@ -224,7 +169,7 @@ function PublicApp() {
           <div className="nearby-results" ref={nearbyRef} aria-live="polite">
             <div className={geoStatus === 'success' ? '' : 'geo-message'} data-testid="status-location">{geoMessage}</div>
             {nearbyAccuracy && <GpsAccuracyWarning accuracy={nearbyAccuracy.accuracy} onRetry={requestNearby} onChooseFixedStart={() => {
-              nearbyRun.current++; setNearbyAccuracy(null); setNearby([]); setGeoStatus('idle'); setGeoMessage('');
+              clearNearby();
               document.getElementById('walks')?.scrollIntoView({ behavior: 'smooth' });
             }} fixedStartLabel="Browse walks by starting point" />}
             {nearby.map(({ tour, distance }) => (
@@ -288,130 +233,13 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
     return () => { document.removeEventListener('keydown', handleKey); if (opener?.isConnected) opener.focus(); };
   }, []);
   const images = useCatalogueImages(true);
-  const mapRef = useRef<HTMLDivElement>(null);
-  const mapInstance = useRef<any>(null);
-  const routeLayer = useRef<any>(null);
-  const routeActionsRef = useRef<HTMLDivElement>(null);
-  const [mapLoaded, setMapLoaded] = useState(false);
-  const [mapFailure, setMapFailure] = useState<'library' | 'construction' | null>(null);
-  const [mapAttempt, setMapAttempt] = useState(0);
-  const tiles = useMapTiles();
-  const [routeState, setRouteState] = useState<'idle' | 'locating' | 'routing' | 'ready' | 'error'>('idle');
-  const [routeError, setRouteError] = useState('');
-  const [routeInfo, setRouteInfo] = useState('');
-  const [routeSnapWarning, setRouteSnapWarning] = useState<string | null>(null);
-  const [routeAccuracy, setRouteAccuracy] = useState<{ accuracy: number | null } | null>(null);
-  const routeRun = useRef(0);
-  const routeAbort = useRef<AbortController | null>(null);
+  const {
+    mapRef, routeActionsRef, mapLoaded, mapFailure, setMapAttempt, tiles,
+    routeState, routeError, routeInfo, routeSnapWarning, routeAccuracy, beginRoute,
+  } = useTourRoute(tour, drawerRef);
   const googleMapsPoints: NavigationPoint[] = [
     ...tour.stops.map(stop => ({ lat: stop.lat, lon: stop.lon, name: stop.name })),
   ];
-
-  useEffect(() => {
-    let active = true;
-    let constructed = false;
-    let detachTiles: (() => void) | undefined;
-    let resize: ReturnType<typeof setTimeout> | undefined;
-    routeRun.current++; routeAbort.current?.abort();
-    setMapLoaded(false); setMapFailure(null); setRouteState('idle'); setRouteError(''); setRouteInfo(''); setRouteSnapWarning(null); setRouteAccuracy(null);
-    routeLayer.current = null;
-    loadLeaflet().then((L) => {
-      if (!active || !mapRef.current || mapInstance.current) return;
-      constructed = true;
-      const map = L.map(mapRef.current, { scrollWheelZoom: false, zoomControl: true, attributionControl: true });
-      mapInstance.current = map;
-      map.setView([tour.stops[0].lat, tour.stops[0].lon], 14);
-      detachTiles = tiles.attach(L, map);
-      const bounds: [number, number][] = [];
-      tour.stops.forEach((stop, index) => {
-        const point: [number, number] = [stop.lat, stop.lon];
-        bounds.push(point);
-        const label = document.createElement('span');
-        label.textContent = `${index + 1}. ${stop.name}`;
-        L.circleMarker(point, { radius: 8, color: '#f5f2e9', weight: 3, fillColor: '#d86543', fillOpacity: 1 })
-          .addTo(map).bindTooltip(label, { direction: 'top', offset: [0, -8] });
-      });
-      L.polyline(bounds, { color: '#d86543', opacity: 0.5, weight: 3, dashArray: '5 8' }).addTo(map);
-      map.fitBounds(bounds, { padding: [34, 34] });
-      mapInstance.current = map;
-      setMapLoaded(true);
-      resize = setTimeout(() => { if (active) map.invalidateSize(); }, 100);
-    }).catch(() => {
-      if (!active) return;
-      detachTiles?.(); mapInstance.current?.remove(); mapInstance.current = null;
-      setMapFailure(constructed ? 'construction' : 'library');
-    });
-    return () => { active = false; clearTimeout(resize); detachTiles?.(); routeRun.current++; routeAbort.current?.abort(); if (mapInstance.current) { mapInstance.current.remove(); mapInstance.current = null; } };
-  }, [tour, mapAttempt, tiles.attach]);
-
-  const beginRoute = async (useGps: boolean) => {
-    // Leave space for the status inserted above the buttons and browser scroll anchoring.
-    if (drawerRef.current && routeActionsRef.current) {
-      drawerRef.current.scrollTo({ top: drawerRef.current.scrollTop + routeActionsRef.current.getBoundingClientRect().top - drawerRef.current.getBoundingClientRect().top - 100, behavior: 'instant' });
-    }
-    const run = ++routeRun.current;
-    routeAbort.current?.abort();
-    const controller = new AbortController();
-    routeAbort.current = controller;
-    let timeout: ReturnType<typeof setTimeout> | undefined;
-    setRouteState(useGps ? 'locating' : 'routing');
-    setRouteError('');
-    setRouteInfo('');
-    setRouteSnapWarning(null);
-    setRouteAccuracy(null);
-    if (routeLayer.current) {
-      routeLayer.current.remove();
-      routeLayer.current = null;
-    }
-    try {
-      if (!mapInstance.current || !window.L) throw new Error('Map is not ready.');
-      const firstStop = { lat: tour.stops[0].lat, lon: tour.stops[0].lon };
-      const gpsPosition = useGps ? await getPositionWithAccuracy() : null;
-      const position = gpsPosition ?? firstStop;
-      if (run !== routeRun.current) return;
-      if (gpsPosition) setRouteAccuracy({ accuracy: gpsPosition.accuracy });
-      if (useGps && distanceKm(position, firstStop) > 25) {
-        throw Object.assign(new Error('You appear to be outside Glasgow. Choose “Show walking route” to plan the walk without your location.'), { code: 0 });
-      }
-      setRouteState('routing');
-      const stops = tour.stops.map((stop) => ({ lat: stop.lat, lon: stop.lon }));
-      const points = useGps ? [position, ...stops] : stops;
-      const coordinates = points.map((point) => `${point.lon},${point.lat}`).join(';');
-      const url = `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${coordinates}?overview=full&geometries=geojson`;
-      timeout = setTimeout(() => controller.abort(), 30000);
-      const response = await fetch(url, { signal: controller.signal });
-      if (!response.ok) throw new Error(`Walking service returned ${response.status}.`);
-      const result = await response.json();
-      const pedestrianRoute = result.routes?.[0];
-      if (result.code !== 'Ok' || !pedestrianRoute?.geometry?.coordinates?.length) throw new Error('The walking service returned no route.');
-      if (run !== routeRun.current || !mapInstance.current) return;
-      const L = window.L;
-      const route = L.geoJSON(pedestrianRoute.geometry, { style: { color: '#183a36', weight: 5, opacity: 0.9 } });
-      routeLayer.current = route.addTo(mapInstance.current);
-      const startMarker = L.circleMarker([position.lat, position.lon], { radius: 7, color: '#fff9e8', weight: 3, fillColor: '#183a36', fillOpacity: 1 }).bindTooltip(useGps ? 'You are here' : 'Tour start');
-      routeLayer.current.addLayer(startMarker);
-      mapInstance.current.fitBounds(route.getBounds(), { padding: [35, 35] });
-      setRouteInfo(`Walking route from ${useGps ? 'your location' : 'the tour start'} · ${(pedestrianRoute.distance / 1000).toFixed(1)} km · about ${Math.ceil(pedestrianRoute.duration / 60)} min, excluding stops`);
-      setRouteSnapWarning(snapWarning(assessRouteSnap(points, result.waypoints)));
-      setRouteState('ready');
-    } catch (error) {
-      if (run !== routeRun.current) return;
-      const geoError = error as GeolocationPositionError & { code?: number };
-      if (geoError.code === 1) {
-        setRouteState('error');
-        setRouteError('Location permission was declined. No coordinates were saved. Choose “Show walking route” to get a route without GPS.');
-      } else if (geoError.code === 2 || geoError.code === 3) {
-        setRouteState('error');
-        setRouteError('Current location is unavailable. Try “Start from my location” again or choose “Show walking route” without GPS.');
-      } else if (geoError.code === 0) {
-        setRouteState('error');
-        setRouteError(geoError.message);
-      } else {
-        setRouteState('error');
-        setRouteError('The walking service could not provide a route just now. No pedestrian route has been drawn; please try again.');
-      }
-    } finally { if (timeout) clearTimeout(timeout); }
-  };
 
   return (
     <div className="detail-overlay" data-testid="overlay-tour-detail">
