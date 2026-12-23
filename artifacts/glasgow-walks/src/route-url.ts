@@ -51,6 +51,7 @@ export function buildGoogleMapsRouteSegments(
   points: NavigationPoint[],
   maxWaypoints = GOOGLE_MAPS_MOBILE_MAX_WAYPOINTS,
 ): GoogleMapsRouteSegment[] {
+  if (!Number.isSafeInteger(maxWaypoints) || maxWaypoints < 0) throw new RangeError('Invalid waypoint limit');
   const maxRoutePoints = maxWaypoints + 2;
   if (!Array.isArray(points) || points.length <= maxRoutePoints) {
     return [];
@@ -59,10 +60,7 @@ export function buildGoogleMapsRouteSegments(
   const segments: GoogleMapsRouteSegment[] = [];
   let startIndex = 0;
   while (startIndex < points.length - 1) {
-    const endIndex = Math.min(
-      startIndex + maxRoutePoints - 1,
-      points.length - 1,
-    );
+    const endIndex = Math.min(startIndex + maxRoutePoints - 1, points.length - 1);
     const segmentPoints = points.slice(startIndex, endIndex + 1);
     segments.push({
       points: segmentPoints,

@@ -7,12 +7,34 @@ import ts from 'typescript';
 
 const temporary = await mkdtemp(join(tmpdir(), 'glasgow-planner-'));
 try {
-  for (const name of ['tours', 'attractions', 'access-details', 'efficient-walk-order', 'route-snap', 'walk-planner']) {
+  for (const name of ['tours', 'attractions', 'access-details', 'efficient-walk-order', 'walking-route', 'nearby', 'route-snap', 'walk-planner']) {
     const source = await readFile(resolve('src', `${name}.ts`), 'utf8');
     const output = ts.transpileModule(source, {
       compilerOptions: { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.ESNext },
     }).outputText.replace(/from '(\.\/[^']+)'/g, "from '$1.mjs'");
     await writeFile(join(temporary, `${name}.mjs`), output);
+  }
+  const { closestTours } = await import(pathToFileURL(join(temporary, 'nearby.mjs')).href);
+  const originPoint = { lat: 55, lon: -4 };
+  const tourAt = (id, lat) => ({ id, stops: [{ lat, lon: -4 }] });
+  const catalogue = [1, 2, 3, 4].map(id => tourAt(id, 55 + id / 100));
+  const ranking = tours => closestTours(tours, originPoint).map(item => item.tour.id);
+  assert.deepEqual(ranking(catalogue), [1, 2, 3]);
+  assert.deepEqual(ranking(catalogue.slice(1)), [2, 3, 4]);
+  assert.deepEqual(ranking([...catalogue.slice(1), tourAt(1, 56), tourAt(5, 55)]), [5, 2, 3]);
+  assert.deepEqual(ranking([]), []);
+
+  const { readWalkingRoute } = await import(pathToFileURL(join(temporary, 'walking-route.mjs')).href);
+  const valid = { distance: 100, duration: 60, geometry: { type: 'LineString', coordinates: [[-4, 55], [-4, 56]] } };
+  const responseFor = route => ({ code: 'Ok', routes: [route] });
+  assert.equal(readWalkingRoute(responseFor(valid)), valid);
+  for (const bad of [null, {}, { code: 'NoRoute', routes: [valid] }, responseFor(null),
+    responseFor({ ...valid, duration: undefined }), responseFor({ ...valid, distance: -1 }),
+    responseFor({ ...valid, duration: Infinity }), responseFor({ ...valid, distance: '100' })]) {
+    assert.equal(readWalkingRoute(bad), null);
+  }
+  for (const coordinates of [[], [[0, 0]], [[1, 2], null], [[181, 0], [0, 0]], [[0, -91], [0, 0]], [[0, NaN], [0, 0]]]) {
+    assert.equal(readWalkingRoute(responseFor({ ...valid, geometry: { ...valid.geometry, coordinates } })), null);
   }
   const { findEfficientOrder, planAttractionWalk, defaultWalkLimitKm } =
     await import(pathToFileURL(join(temporary, 'walk-planner.mjs')).href);

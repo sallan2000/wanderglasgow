@@ -59,7 +59,7 @@ export async function isolateEmail(page, origin = 'http://127.0.0.1:4185') {
         if (table === 'glasgow_attraction_categories' && state.categoryImageSchemaMissing && u.searchParams.get('select')?.includes('image_key'))
           return route.fulfill({ status: 400, headers: cors, body: JSON.stringify({ code: '42703', message: 'column image_key does not exist' }) });
         const rows = table === 'glasgow_attractions' && state.catalogue ? state.catalogue
-          : table === 'glasgow_attraction_categories' && state.categories ? state.categories : tables[table];
+          : table === 'glasgow_attraction_categories' && state.categories ? state.categories : table === 'glasgow_curated_walks' && state.refreshWalks ? state.refreshWalks(tables[table]) : tables[table];
         const offset = Number(u.searchParams.get('offset') ?? 0);
         const limit = Math.min(Number(u.searchParams.get('limit') ?? rows.length), table === 'glasgow_attraction_categories' ? state.categoryPageCap ?? Infinity : Infinity);
         const pageRows = rows.slice(offset, offset + limit);

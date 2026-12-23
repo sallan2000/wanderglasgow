@@ -13,6 +13,7 @@ try {
   }).outputText;
   await writeFile(join(temp, 'route-url.mjs'), output);
   const { buildGoogleMapsUrl, buildGoogleMapsRouteSegments, GOOGLE_MAPS_MOBILE_MAX_WAYPOINTS, GOOGLE_MAPS_DESKTOP_MAX_WAYPOINTS } = await import(pathToFileURL(join(temp, 'route-url.mjs')).href);
+  for (const limit of [-1, 0.5, NaN, Infinity]) assert.throws(() => buildGoogleMapsRouteSegments([], limit), RangeError);
 
   const points = Array.from({ length: 13 }, (_, i) => ({
     lat: 55.8601234 + i * 0.001,

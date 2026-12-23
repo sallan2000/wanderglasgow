@@ -116,14 +116,15 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
       if (id !== run.current) return;
       setPlan(result);
       setStatus('ready');
-    } catch (e: any) {
-      if (id !== run.current || e?.name === 'AbortError') return;
+    } catch (e) {
+      const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
+      if (id !== run.current || (e instanceof Error && e.name === 'AbortError')) return;
       let msg = 'Something went wrong planning this walk. Please try again.';
       if (e instanceof WalkPlanningError) { msg = e.message; setWalkPlanningError(e); }
       else if (e instanceof CatalogueError || e instanceof StartingAreaError) msg = e.message;
-      else if (e?.code === 1) msg = 'Location permission was declined. Nothing was saved. Choose an available saved starting point to plan without GPS.';
-      else if (e?.code === 2 || e?.code === 3) msg = 'Your position could not be found. Pick a Glasgow starting point instead.';
-      else if (typeof e?.code === 'number') msg = e.message || 'Your position could not be found. Pick a Glasgow starting point instead.';
+      else if (code === 1) msg = 'Location permission was declined. Nothing was saved. Choose an available saved starting point to plan without GPS.';
+      else if (code === 2 || code === 3) msg = 'Your position could not be found. Pick a Glasgow starting point instead.';
+      else if (typeof code === 'number') msg = (e instanceof Error && e.message) || 'Your position could not be found. Pick a Glasgow starting point instead.';
       setError(msg); setStatus('error');
     }
   };

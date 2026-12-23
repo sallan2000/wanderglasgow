@@ -1,3 +1,4 @@
+import { readWalkingRoute, type WalkingRoute } from './walking-route';
 import { attractions, attractionCategories, distanceKm, type Attraction, type Position } from './attractions';
 import type { Theme } from './tours';
 import { matchesAccessPreference, type AccessPreference } from './access-details';
@@ -24,7 +25,7 @@ export type PlannedWalk = {
   nearby: NearbyAttraction[];
   distanceMeters: number;
   durationSeconds: number;
-  geometry: { type: 'LineString'; coordinates: [number, number][] };
+  geometry: WalkingRoute['geometry'];
   snapAssessment: SnapAssessment;
   tableSnapWarning: string | null;
   excludedCount: number;
@@ -150,9 +151,8 @@ export async function planAttractionWalk(
   const routeCoordinates = [origin, ...stops].map(point => `${point.lon},${point.lat}`).join(';');
   const result = await routingJson(
     `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${routeCoordinates}?overview=full&geometries=geojson&continue_straight=false`, signal);
-  const route = result.routes?.[0];
-  if (route?.geometry?.type !== 'LineString' || !Array.isArray(route.geometry.coordinates) ||
-      !Number.isFinite(route.distance) || route.distance < 0 || !Number.isFinite(route.duration) || route.duration < 0) {
+  const route = readWalkingRoute(result);
+  if (!route) {
     throw new WalkPlanningError('The walking service returned an incomplete route. Please try again.', 'service');
   }
   if (route.distance > maxWalkKm * 1000 + 2) throw new WalkPlanningError(

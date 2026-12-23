@@ -7,13 +7,17 @@
     "preinstall": "sh -c 'rm -f package-lock.json yarn.lock; case \"$npm_config_user_agent\" in pnpm/*) ;; *) echo \"Use pnpm instead\" >&2; exit 1 ;; esac'",
     "build": "pnpm run typecheck && pnpm -r --if-present run build",
     "typecheck:libs": "tsc --build",
-    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck"
+    "typecheck": "pnpm run typecheck:libs && pnpm -r --filter \"./artifacts/**\" --filter \"./scripts\" --if-present run typecheck",
+    "lint": "eslint artifacts/*/src lib/*/src scripts/src",
+    "format:check": "prettier --single-quote --print-width 110 --check eslint.config.mjs \"artifacts/glasgow-walks/src/{nearby,walking-route,route-url,hooks/use-tour-route,hooks/use-nearby-tours}.ts\""
   },
   "private": true,
   "dependencies": {
     "@replit/connectors-sdk": "^0.4.3"
   },
   "devDependencies": {
+    "@typescript-eslint/parser": "^8.77.0",
+    "eslint": "^10.17.0",
     "prettier": "^3.9.6",
     "typescript": "~5.9.3"
   }
