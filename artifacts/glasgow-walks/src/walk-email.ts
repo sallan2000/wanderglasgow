@@ -1,6 +1,6 @@
 import type { PlannedWalk } from './walk-planner';
 import type { Tour } from './tours';
-import { validEmail, type EmailWalk } from '../supabase/functions/send-walk-email/contract';
+import { validEmail, EMAIL_CLIENT_TIMEOUT_MS, type EmailWalk } from '../supabase/functions/send-walk-email/contract';
 
 export { validEmail };
 export type { EmailWalk };
@@ -21,8 +21,9 @@ const messages: Record<string, string> = {
   setup_required: 'Email delivery is not enabled yet. Please try again later.',
   service_unavailable: 'Email delivery is temporarily unavailable. Your walk is still here; try again.',
   provider_rejected: 'The email service declined this request. Check your address and try again.',
-  delivery_unconfirmed: 'We could not confirm whether the email service accepted your walk. Check your inbox before retrying; this form reuses the same send reference.',
-  walk_changed: 'Walk details changed during this send. Close this form, refresh the walk, and try again.',
+  delivery_unconfirmed: 'We could not confirm whether the email service accepted your walk. Check your inbox and spam before retrying; this form reuses the same send reference. A new reference may send a duplicate.',
+  send_in_progress: 'An earlier send is still in progress. Wait, then retry in this form with the same address and walk to reuse the same send reference. Check your inbox and spam first.',
+  walk_changed: 'The email content differs from an earlier send with this reference. That email may already have been sent: check your inbox and spam. Refreshing or starting a new send uses a new reference and may send a duplicate.',
 };
 export class WalkEmailError extends Error {
   constructor(public code: string) { super(messages[code] ?? messages.service_unavailable); }
@@ -36,7 +37,7 @@ export async function sendWalkEmail(
   const abort = () => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
   if (signal?.aborted) controller.abort();
-  const timeout = setTimeout(abort, 45000);
+  const timeout = setTimeout(abort, EMAIL_CLIENT_TIMEOUT_MS);
   try {
     const response = await fetch(`${import.meta.env.VITE_SUPABASE_URL.replace(/\/$/, '')}/functions/v1/send-walk-email`, {
       method: 'POST', signal: controller.signal,
