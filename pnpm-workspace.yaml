@@ -163,6 +163,12 @@ overrides:
   # Patched compatible releases for URI parsing and Express query handling.
   "ajv>fast-uri": 3.1.9
   "express>qs": 6.17.0
+  # GHSA-rfgr-cjwv-66j6 (semver 6.x ReDoS in range parsing). Patched: >=6.3.2.
+  # Scope to the 6.x line so the unaffected 7.8.6 resolution is left alone.
+  "semver@^6": 6.3.2
+  # GHSA-p9q2-3w37-w9wr (minimatch 11.x compile-time CPU DoS). Patched: >=11.0.25.
+  # 11.0.30 predates the workspace's 1-day minimumReleaseAge cutoff; 11.0.31 does not.
+  minimatch: 11.0.30
 
 allowBuilds:
   esbuild: true
