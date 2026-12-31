@@ -169,6 +169,9 @@ overrides:
   # GHSA-p9q2-3w37-w9wr (minimatch 11.x compile-time CPU DoS). Patched: >=11.0.25.
   # 11.0.30 predates the workspace's 1-day minimumReleaseAge cutoff; 11.0.31 does not.
   minimatch: 11.0.30
+  # GHSA-2xrw-5p2q-h55j (js-yaml <4.3.3 complex-key DoS). Patched: >=4.3.3.
+  # orval 8.45.0 pins js-yaml to exactly 4.3.2, so an override is required.
+  js-yaml: 4.3.3
 
 allowBuilds:
   esbuild: true
