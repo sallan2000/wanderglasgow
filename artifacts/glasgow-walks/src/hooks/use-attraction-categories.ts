@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import equal from 'fast-deep-equal';
 import { CatalogueError, loadPublicCategories } from '../attraction-store';
 import { DEFAULT_CATEGORIES } from '../tours';
 
@@ -20,7 +21,7 @@ export function useAttractionCategories() {
     try {
       const result = await loadPublicCategories(controller.signal);
       if (id !== sequence.current) return;
-      setCategories(result.categories);
+      setCategories(current => equal(current, result.categories) ? current : result.categories);
       setNotice(result.notice ?? '');
     } catch (e) {
       if (id !== sequence.current || controller.signal.aborted) return;

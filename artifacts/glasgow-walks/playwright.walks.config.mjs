@@ -1,5 +1,5 @@
 import { defineConfig } from '@playwright/test';
-import { existsSync } from 'node:fs';
+import { chromiumLaunchOptions } from './playwright.base.mjs';
 
 export default defineConfig({
   testDir: './tests/walk-browser',
@@ -18,11 +18,7 @@ export default defineConfig({
     viewport: { width: 1280, height: 900 },
     screenshot: 'only-on-failure',
     trace: 'retain-on-failure',
-    launchOptions: {
-      executablePath: process.env.WALK_TEST_CHROMIUM
-        || (existsSync('/repl/tools/bin/chromium') ? '/repl/tools/bin/chromium' : undefined),
-      args: ['--no-sandbox'],
-    },
+    launchOptions: chromiumLaunchOptions,
   },
   webServer: {
     command: 'node scripts/walk-browser-server.mjs',

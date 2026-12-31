@@ -181,7 +181,7 @@ test('rate-limit and deployment failures are actionable without removing the wal
   state.assertClean();
 });
 
-test('leaving a pending route ignores its late result and starts a fresh form for a new route', async ({ page }) => {
+test('a held email response belongs to the old walk and a new run starts a fresh form', async ({ page }) => {
   const state = await isolateEmail(page);
   let release;
   state.send = async (route, headers) => {
@@ -194,9 +194,18 @@ test('leaving a pending route ignores its late result and starts a fresh form fo
   await page.getByTestId('button-email-send').click();
   await expect.poll(() => state.sends.length).toBe(1);
   await page.getByTestId('button-radius-3').click();
-  await expect(page.getByTestId('form-email-walk')).toHaveCount(0);
+  // A settings change keeps the completed walk and its email form on screen.
+  await expect(page.getByTestId('status-planner-settings-changed')).toContainText('settings have changed');
+  await expect(page.getByTestId('form-email-walk')).toBeVisible();
+  await expect(page.getByTestId('result-plan')).toBeVisible();
   release(); state.send = null;
+  // A genuinely different new run replaces the result and starts a fresh form.
+  await page.getByTestId('button-stops-1').click();
+  await expect(page.getByTestId('status-planner-settings-changed')).toContainText('settings have changed');
   await page.getByTestId('button-plan-route').click();
+  await expect(page.getByTestId('text-plan-summary')).toContainText('1 stops');
+  await expect(page.getByTestId('status-planner-settings-changed')).toHaveText('');
+  await expect(page.getByTestId('status-email-success')).toHaveCount(0);
   await page.getByTestId('button-email-walk').click();
   await expect(page.getByTestId('input-email-walk')).toHaveValue('');
   await expect(page.getByTestId('status-email-success')).toHaveCount(0);

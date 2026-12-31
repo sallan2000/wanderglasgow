@@ -52,3 +52,7 @@ Thumbs.db
 # Replit
 .cache/
 .local/
+
+# Local build-time environment (VITE_ values are public, but keep local files out of git)
+.env.local
+.env.*.local

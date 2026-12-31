@@ -19,6 +19,10 @@ export function useMapTiles() {
       let loaded = 0;
       const tiles = L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
         maxZoom: 19,
+        // One buffered ring and no mid-zoom fetches cut tile requests during
+        // pan/zoom without changing when the visible tiles are loaded.
+        keepBuffer: 1,
+        updateWhenZooming: false,
         referrerPolicy: 'strict-origin-when-cross-origin',
         attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>',
       });

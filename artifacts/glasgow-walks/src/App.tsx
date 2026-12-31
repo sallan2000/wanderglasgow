@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import { useTheme } from 'next-themes';
 import { ArrowDown, ArrowRight, Clock3, LocateFixed, MapPin, Navigation, Route as RouteIcon, X } from 'lucide-react';
 import equal from 'fast-deep-equal';
@@ -8,7 +8,6 @@ import { GpsAccuracyWarning } from './GpsAccuracyWarning';
 import { MapTileNotice } from './map-tiles';
 import GlasgowHeroMap from './GlasgowHeroMap';
 import WalkPlanner from './WalkPlanner';
-import AdminPortal from './AdminPortal';
 import { type Tour, type Theme } from './tours';
 import { useAttractionCategories } from './hooks/use-attraction-categories';
 import { DarkModeToggle } from '@/components/DarkModeToggle';
@@ -22,12 +21,10 @@ import type { NavigationPoint } from './route-url';
 import GoogleMapsNavigationLink from './GoogleMapsNavigationLink';
 import AttractionImage, { useCatalogueImages } from './AttractionImage';
 import CategoryImages, { useCategoryImages } from './CategoryImages';
+import NotFound from './pages/not-found';
 
-
-const themeCount = (theme: Theme, tours: Tour[]) => {
-  const count = tours.filter(tour => tour.theme === theme).length;
-  return count ? `${String(count).padStart(2, '0')} CURATED WALKS` : 'NO CURATED WALKS';
-};
+// The admin portal is a separate route; visitors never need its editor code.
+const AdminPortal = lazy(() => import('./AdminPortal'));
 
 function PublicApp() {
   const { theme: preferredTheme } = useTheme();
@@ -40,8 +37,17 @@ function PublicApp() {
   const [plannerEntry, setPlannerEntry] = useState<{ mode: 'theme' | 'nearby'; theme?: Theme } | null>(null);
   const [selected, setSelected] = useState<Tour | null>(null);
   const { geoStatus, nearbyAccuracy, nearby, geoMessage, nearbyRef, requestNearby, clearNearby } = useNearbyTours(tours);
-  const [toast, setToast] = useState('');
   const tourList = useMemo(() => tours.filter((tour) => activeTheme === 'All' || tour.theme === activeTheme), [activeTheme, tours]);
+  // One pass instead of filtering the whole list once per category per render.
+  const themeCounts = useMemo(() => {
+    const counts = new Map<Theme, number>();
+    for (const tour of tours) counts.set(tour.theme, (counts.get(tour.theme) ?? 0) + 1);
+    return counts;
+  }, [tours]);
+  const themeCount = (theme: Theme) => {
+    const count = themeCounts.get(theme) ?? 0;
+    return count ? `${String(count).padStart(2, '0')} CURATED WALKS` : 'NO CURATED WALKS';
+  };
 
 
   const handleRememberThemeChange = (remember: boolean) => {
@@ -56,11 +62,6 @@ function PublicApp() {
       return next && equal(next, current) ? current : next ?? null;
     });
   }, [tours]);
-
-  const notify = (message: string) => {
-    setToast(message);
-    window.setTimeout(() => setToast(''), 3800);
-  };
 
   useEffect(() => {
     if (!selected) return;
@@ -125,7 +126,7 @@ function PublicApp() {
         <div className="theme-list">
           {categoryList.categories.map((theme, index) => (
             <button key={theme} className={`theme-button${activeTheme === theme ? ' active' : ''}`} onClick={() => { setActiveTheme(theme); document.getElementById('walks')?.scrollIntoView({ behavior: 'smooth' }); }} data-testid={`filter-theme-${theme.toLowerCase()}`} aria-pressed={activeTheme === theme}>
-              <span><span className="theme-count">{String(index + 1).padStart(2, '0')} / {themeCount(theme, tours)}</span><br /><span className="theme-name">{theme}</span></span><ArrowRight size={17} />
+              <span><span className="theme-count">{String(index + 1).padStart(2, '0')} / {themeCount(theme)}</span><br /><span className="theme-name">{theme}</span></span><ArrowRight size={17} />
             </button>
           ))}
         </div>
@@ -148,10 +149,10 @@ function PublicApp() {
         <div className="tour-list">
           {!curated.loading && !curated.error && tourList.length === 0 && <p className="section-sub">There are no curated tours for this category yet. Build a walk from its published attractions instead.</p>}
           {tourList.map((tour, index) => (
-            <article className="tour-card" key={tour.id} role="button" tabIndex={0} onClick={(event) => { event.currentTarget.focus(); setSelected(tour); }} onKeyDown={(event) => { if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); setSelected(tour); } }} data-testid={`card-tour-${tour.id}`}>
+            <button type="button" className="tour-card" key={tour.id} aria-label={`Open ${tour.title}`} onClick={(event) => { event.currentTarget.focus(); setSelected(tour); }} data-testid={`card-tour-${tour.id}`}>
               <div><div className="tour-kicker">{tour.theme} · STARTS AT {tour.start}</div><h3>{tour.title}</h3><p>{tour.subtitle}</p><div className="tour-meta"><span><RouteIcon size={13} /> {tour.distanceKm.toFixed(1)} km</span><span><Clock3 size={13} /> {tour.minutes} min</span><span>{tour.stops.length} stops</span></div></div>
               <span className="tour-arrow"><ArrowRight size={16} /></span><span className="tour-number">{String(index + 1).padStart(2, '0')}</span>
-            </article>
+            </button>
           ))}
         </div>
       </section>
@@ -201,13 +202,12 @@ function PublicApp() {
         </div>
       </footer>
 
-      {selected && <TourDetail tour={selected} onClose={() => setSelected(null)} notify={notify} />}
-      {toast && <div className="toast" role="status" data-testid="status-toast">{toast}</div>}
+      {selected && <TourDetail tour={selected} onClose={() => setSelected(null)} />}
     </main>
   );
 }
 
-export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () => void; notify: (message: string) => void }) {
+export function TourDetail({ tour, onClose }: { tour: Tour; onClose: () => void }) {
   const drawerRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const onCloseRef = useRef(onClose);
@@ -301,17 +301,33 @@ export function TourDetail({ tour, onClose, notify }: { tour: Tour; onClose: () 
   );
 }
 
+// The public app has exactly two routes: the home page and /admin (relative to
+// BASE_URL). Browser test fixtures mount <App /> directly from their own .html
+// documents, so those paths do not go through this route check.
+function routeFor(pathname: string): 'home' | 'admin' | 'not-found' {
+  const base = import.meta.env.BASE_URL;
+  const path = (pathname.startsWith(base) ? pathname.slice(base.length) : pathname)
+    .replace(/^\/+/, '').replace(/\/+$/, '');
+  if (path === '' || path === 'index.html' || path.startsWith('tests/')) return 'home';
+  if (path === 'admin') return 'admin';
+  return 'not-found';
+}
+
 function App() {
-  const admin = window.location.pathname.slice(import.meta.env.BASE_URL.length).replace(/\/$/, '') === 'admin';
+  const route = routeFor(window.location.pathname);
   useEffect(() => {
-    if (!admin) return;
+    if (route !== 'admin') return;
     document.title = 'Attraction administration · Wander Glasgow';
     const robots = document.createElement('meta');
     robots.name = 'robots'; robots.content = 'noindex, nofollow';
     document.head.appendChild(robots);
     return () => robots.remove();
-  }, [admin]);
-  return admin ? <AdminPortal /> : <PublicApp />;
+  }, [route]);
+  if (route === 'admin') {
+    return <Suspense fallback={<div className="adm" role="status">Loading administration…</div>}><AdminPortal /></Suspense>;
+  }
+  if (route === 'not-found') return <NotFound />;
+  return <PublicApp />;
 }
 
 export default App;

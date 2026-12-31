@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import equal from 'fast-deep-equal';
 import { loadPublicStartingAreas, type StartingArea } from './starting-area-store';
 
 export function useStartingAreas() {
@@ -15,7 +16,8 @@ export function useStartingAreas() {
     try {
       const result = await loadPublicStartingAreas(controller.signal);
       if (controller.signal.aborted) return;
-      setAreas(result.areas); setNotice(result.notice ?? ''); setError('');
+      setAreas(current => equal(current, result.areas) ? current : result.areas);
+      setNotice(result.notice ?? ''); setError('');
     } catch (e) {
       if (!controller.signal.aborted) {
         setError(e instanceof Error ? e.message : 'Starting areas could not be loaded. Try again.');

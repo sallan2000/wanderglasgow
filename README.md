@@ -38,7 +38,7 @@ The curated stop order is editorial: requesting a route does not optimise or reo
 3. Choose an administrator-maintained starting point or **My location**. The latter requests browser permission only when you press the plan button.
 4. Review the current settings and use **Plan my walk now** (or **Use my location and plan now**) for a quick plan, or adjust the radius, stop target and entrance filter below before planning. The early action shows progress and links to the result or error recovery.
 5. Read the ordered stops, measured distance/time, route map and the list of additional nearby sights not included within the selected limits. Use **Skip to your walk map** to jump to the map.
-6. Change your settings and plan again, or use the offered retry after an error. Changing settings cancels/invalidates the previous plan; it is not saved as a personal itinerary.
+6. Change your settings and plan again, or use the offered retry after an error. Changing settings does not discard a completed walk: it stays on screen with a persistent notice that the settings have changed and need replanning, and is replaced only when a new plan succeeds. It is not saved as a personal itinerary.
 
 Select a target of **1–5 stops**, or **6+** for as many matching stops as fit within the walking limit.
 

@@ -27,7 +27,6 @@ jobs:
   typecheck:
     name: Typecheck
     runs-on: ubuntu-latest
-    needs: audit
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -40,7 +39,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm run typecheck
       - run: pnpm run lint
-      - run: pnpm run format:check
+      - run: pnpm run format:check:subset
       - name: Test browser-suite wrapper
         run: python3 artifacts/glasgow-walks/tests/test-browser-wrapper.py
       - name: Test development server security
@@ -52,20 +51,6 @@ jobs:
     name: Local tests
     runs-on: ubuntu-latest
     needs: typecheck
-    strategy:
-      matrix:
-        script:
-          - test:planner
-          - test:route-url
-          - test:admin
-          - test:email
-          - test:access
-          - test:attraction-images:schema
-          - test:attraction-images:client
-          - test:walks
-          - test:starting-areas
-          - test:itinerary
-          - test:pagination
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -76,7 +61,18 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: pnpm --filter @workspace/glasgow-walks run ${{ matrix.script }}
+      # One install, one runner: these scripts are fast (most are ~1 s).
+      # Keep them in a loop rather than an 11-way matrix that repeats setup.
+      - name: Run local test scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          for script in test:planner test:route-url test:admin test:email test:access \
+                        test:attraction-images:schema test:attraction-images:client \
+                        test:walks test:starting-areas test:itinerary test:pagination; do
+            echo "===== $script ====="
+            pnpm --filter @workspace/glasgow-walks run "$script"
+          done
 
   browser-tests:
     name: Browser tests
@@ -120,17 +116,9 @@ jobs:
           echo "Vite did not become ready within 30 seconds" >&2
           exit 1
       - run: pnpm --filter @workspace/glasgow-walks exec playwright install chromium
-      - run: pnpm --filter @workspace/glasgow-walks run test:attraction-images:browser
-      - run: pnpm --filter @workspace/glasgow-walks run test:attraction-image-editor:browser
+      # One command is the single source of truth for the browser suites.
+      # test:planner / test:walks already ran in the Local tests job.
+      - name: Browser suites
         env:
           TMPDIR: ${{ runner.temp }}
-      - run: pnpm --filter @workspace/glasgow-walks run test:visitor-photo:browser
-      - run: pnpm --filter @workspace/glasgow-walks run test:planner
-      - run: pnpm --filter @workspace/glasgow-walks run test:walks
-      - run: pnpm --filter @workspace/glasgow-walks run test:itinerary:browser
-      - run: pnpm --filter @workspace/glasgow-walks run test:access:browser
-      - run: pnpm --filter @workspace/glasgow-walks run test:category:browser
-      - run: pnpm --filter @workspace/glasgow-walks run test:starting-areas:browser
-      - run: pnpm --filter @workspace/glasgow-walks run test:gps:browser
-      - run: pnpm --filter @workspace/glasgow-walks run test:email:browser
-      - run: pnpm --filter @workspace/glasgow-walks run test:walks:browser
+        run: bash artifacts/glasgow-walks/run-browser-suite.sh

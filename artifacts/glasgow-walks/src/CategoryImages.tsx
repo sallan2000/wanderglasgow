@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import equal from 'fast-deep-equal';
 import { supabase } from './attraction-store';
 import './CategoryImages.css';
 
@@ -26,7 +27,6 @@ export function useCategoryImages(categories: string[]) {
       controller?.abort();
       controller = new AbortController();
       const id = ++serial;
-      setPhotos([]);
       try {
         const rows: Record<string, unknown>[] = [];
         for (let offset = 0; ;) {
@@ -39,13 +39,19 @@ export function useCategoryImages(categories: string[]) {
           if (offset >= count) break;
         }
         const candidates = rows.map(photoFromRow).filter((photo): photo is Photo => !!photo);
-        candidates.forEach(photo => {
+        // Resolve every candidate once, then install the whole set in a single
+        // state update. Images that fail to load are filtered out here; keeping
+        // the previous set visible avoids blanking the slideshow on refocus.
+        const loaded = await Promise.all(candidates.map(photo => new Promise<Photo | null>(resolve => {
           const image = new Image();
-          image.onload = () => {
-            if (active && id === serial) setPhotos(current => candidates.filter(item => item === photo || current.includes(item)));
-          };
+          image.onload = () => resolve(photo);
+          image.onerror = () => resolve(null);
           image.src = photo.url;
-        });
+        })));
+        if (active && id === serial) {
+          const next = loaded.filter((photo): photo is Photo => photo !== null);
+          setPhotos(current => equal(current, next) ? current : next);
+        }
       } catch { if (active && id === serial) setPhotos([]); }
     };
     void refresh();
@@ -75,7 +81,7 @@ export default function CategoryImages({ photos, selected, slideshow = false }: 
   }, [slideshow, selected, paused, reduced, available.length]);
   const photo = available[index % available.length];
   return <div className="category-photo" data-testid={slideshow ? 'category-slideshow' : 'selected-category-photo'}>
-    {photo ? <figure key={photo.url}><img src={photo.url} alt={photo.alt} onError={() => setFailed(current => [...current, photo.url])} />
+    {photo ? <figure key={photo.url}><img src={photo.url} alt={photo.alt} loading="lazy" decoding="async" onError={() => setFailed(current => [...current, photo.url])} />
       <figcaption><span>{photo.name}</span>{photo.credit && <span>Photo: {photo.credit}</span>}</figcaption></figure>
       : <div className="category-photo-fallback">{selected === 'All' ? 'Explore Glasgow by interest' : `${selected} in Glasgow`}</div>}
     {slideshow && selected === 'All' && available.length > 1 && !reduced && <button type="button" className="category-photo-pause" onClick={() => setPaused(value => !value)}>{paused ? 'Resume photos' : 'Pause photos'}</button>}

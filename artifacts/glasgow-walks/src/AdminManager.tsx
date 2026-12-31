@@ -1,11 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { MapPin, Pencil, Plus, RefreshCw, Tags, Trash2 } from 'lucide-react';
 import { listManagedAttractions, deleteAttraction, listAttractionCategories, sortCategoryNames, CategorySetupError, CatalogueError, type ManagedAttraction } from './attraction-store';
 import AdminEditor from './AdminEditor';
 import AdminCategories from './AdminCategories';
 import AdminStartingAreas from './AdminStartingAreas';
+import { useTrap } from './AdminWalkEditor';
 import { DEFAULT_CATEGORIES } from './tours';
 import { attractionCategories } from './attractions';
+
+// Mounted with each dialog so the trap's effect runs on open and restores focus
+// to the opener on close. Only the top-most data-walk-trap reacts to keys.
+function DialogTrap({ target, onEscape }: { target: RefObject<HTMLElement | null>; onEscape: () => void }) {
+  useTrap(target, onEscape);
+  return null;
+}
 
 type Editing = { item?: ManagedAttraction; key: number } | null;
 type Props = { onSignOut: () => void; onStartingAreaState: (dirty: boolean, locked: boolean) => void; userId?: string; onAttractionState?: (dirty: boolean, locked: boolean) => void; onCategoryPhotoState?: (dirty: boolean, locked: boolean) => void };
@@ -26,6 +34,9 @@ export default function AdminManager({ onSignOut, onStartingAreaState, userId, o
   const [del, setDel] = useState<ManagedAttraction | null>(null);
   const [delBusy, setDelBusy] = useState(false);
   const dirtyRef = useRef(false);
+  const editorPanel = useRef<HTMLElement>(null);
+  const discardPanel = useRef<HTMLDivElement>(null);
+  const deletePanel = useRef<HTMLDivElement>(null);
   const editorBusyRef = useRef(false);
   const delBusyRef = useRef(false);
   const [delErr, setDelErr] = useState('');
@@ -251,26 +262,31 @@ export default function AdminManager({ onSignOut, onStartingAreaState, userId, o
 
       {editing && (
         <div className="adm-ov" onMouseDown={(e) => { if (e.target === e.currentTarget) close(); }} data-testid="overlay-editor">
-          <section className="adm-drawer" role="dialog" aria-modal="true" aria-label="Attraction editor">
+          <section ref={editorPanel} data-walk-trap tabIndex={-1} className="adm-drawer" role="dialog" aria-modal="true" aria-label="Attraction editor">
+            <DialogTrap target={editorPanel} onEscape={close} />
             <AdminEditor key={editing.key} item={editing.item} userId={userId} categories={categoryOptions} onSaved={onSaved} onRequestClose={close} onDirty={onDirty} onBusy={onEditorBusy} onItemChanged={updated => itemChanged(updated, editing.key)} />
           </section>
         </div>
       )}
       {pending && (
         <div className="adm-ov center" role="alertdialog" aria-modal="true" aria-labelledby="dd-t" data-testid="dialog-discard">
-          <div className="adm-dlg"><h2 id="dd-t">Discard unsaved changes?</h2><p>Your edits to this attraction have not been saved and will be lost.</p>
+          <div ref={discardPanel} data-walk-trap tabIndex={-1} className="adm-dlg">
+            <DialogTrap target={discardPanel} onEscape={() => setPending(null)} />
+            <h2 id="dd-t">Discard unsaved changes?</h2><p>Your edits to this attraction have not been saved and will be lost.</p>
             <div className="adm-dlg-acts">
-              <button className="adm-btn" onClick={() => setPending(null)} data-testid="button-keep-editing">Keep editing</button>
+              <button className="adm-btn" data-autofocus onClick={() => setPending(null)} data-testid="button-keep-editing">Keep editing</button>
               <button className="adm-btn warn" disabled={editorBusy || delBusy} onClick={() => { if (editorBusyRef.current || delBusyRef.current) return; const a = pending; setPending(null); onDirty(false); a(); }} data-testid="button-confirm-discard">Discard changes</button></div></div>
         </div>
       )}
       {del && (
         <div className="adm-ov center" role="alertdialog" aria-modal="true" aria-labelledby="dl-t" data-testid="dialog-delete">
-          <div className="adm-dlg"><h2 id="dl-t">Delete {del.name}?</h2>
+          <div ref={deletePanel} data-walk-trap tabIndex={-1} className="adm-dlg">
+            <DialogTrap target={deletePanel} onEscape={() => { if (!delBusyRef.current) setDel(null); }} />
+            <h2 id="dl-t">Delete {del.name}?</h2>
             <p>This removes the attraction permanently. It will be excluded from every planned walk and can no longer be recommended to visitors. If you only want it hidden for now, set it to draft instead.</p>
             {delErr && <div className="adm-msg err" role="alert" data-testid="status-delete-error">{delErr}</div>}
             <div className="adm-dlg-acts">
-              <button className="adm-btn" onClick={() => setDel(null)} disabled={delBusy} data-testid="button-cancel-delete">Cancel</button>
+              <button className="adm-btn" data-autofocus onClick={() => setDel(null)} disabled={delBusy} data-testid="button-cancel-delete">Cancel</button>
               <button className="adm-btn warn" onClick={() => void confirmDelete()} disabled={delBusy} data-testid="button-confirm-delete">{delBusy ? 'Deleting…' : 'Delete permanently'}</button></div></div>
         </div>
       )}
