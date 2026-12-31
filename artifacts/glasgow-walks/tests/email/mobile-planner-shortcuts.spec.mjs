@@ -38,9 +38,25 @@ test('mobile shortcuts retain settings, planning and keyboard map access', async
   await expect(page.getByTestId('text-plan-disclaimer')).toBeVisible();
   await expect(page.getByTestId('button-plan-route')).toBeEnabled();
   expect(await page.locator('body').evaluate(el => el.scrollWidth)).toBeLessThanOrEqual(320);
+  // A settings chip keeps the completed walk visible and announces that the
+  // shown result still uses the old settings, instead of wiping it with no warning.
   await page.getByTestId('button-stops-2').click();
-  await expect(page.getByTestId('result-plan')).toHaveCount(0);
-  await expect(jump).toHaveCount(0);
+  const changed = page.getByTestId('status-planner-settings-changed');
+  await expect(page.locator('[data-testid="button-plan-route-early"] + [data-testid="status-planner-settings-changed"]')).toHaveCount(1);
+  await expect(changed).toHaveAttribute('role', 'status');
+  await expect(changed).toContainText('settings have changed');
+  await expect(changed).toContainText('plan again');
+  await expect(page.getByTestId('result-plan')).toBeVisible();
+  await expect(page.getByTestId('text-plan-summary')).toContainText('1 stops');
+  await expect(jumps).toHaveCount(2);
+  // Persistent, not a timed toast: another settings change keeps the notice.
+  await page.getByTestId('button-radius-5').click();
+  await expect(changed).toContainText('settings have changed');
+  await expect(page.getByTestId('result-plan')).toBeVisible();
+  // Only a successful new run replaces the result and clears the notice.
+  await early.click();
+  await expect(page.getByTestId('text-plan-summary')).toContainText('2 stops');
+  await expect(changed).toHaveText('');
   state.assertClean();
 });
 

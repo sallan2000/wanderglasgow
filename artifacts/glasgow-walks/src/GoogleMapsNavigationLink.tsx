@@ -40,6 +40,9 @@ export default function GoogleMapsNavigationLink({ points, testId, label = 'Dire
     ? buildGoogleMapsUrl(points)
     : '';
   const segments = buildGoogleMapsRouteSegments(points, maxWaypoints);
+  // The visible label is the accessible name (WCAG 2.5.3); this hidden text is
+  // only a description, so it cannot override the words people can see.
+  const descriptionId = `${testId}-maps-context`;
   const content = (
     <>
       <Navigation size={15} aria-hidden="true" />
@@ -49,6 +52,7 @@ export default function GoogleMapsNavigationLink({ points, testId, label = 'Dire
 
   return (
     <div className="google-maps-navigation">
+      <span id={descriptionId} className="visually-hidden">Walking directions open in Google Maps in a new tab.</span>
       {!compact && points.length >= 2 && <p>Google Maps calculates its own walking route between these stops; it may differ from the route shown here.</p>}
       {href ? (
         <a
@@ -57,7 +61,7 @@ export default function GoogleMapsNavigationLink({ points, testId, label = 'Dire
           target="_blank"
           rel="noopener noreferrer"
           data-testid={testId}
-          aria-label="Open walk in Google Maps"
+          aria-describedby={descriptionId}
         >
           {content}
         </a>
@@ -67,7 +71,7 @@ export default function GoogleMapsNavigationLink({ points, testId, label = 'Dire
           className="button-secondary navigation-button"
           disabled
           data-testid={testId}
-          aria-label="Open walk in Google Maps"
+          aria-describedby={descriptionId}
         >
           {content}
         </button>
@@ -87,9 +91,9 @@ export default function GoogleMapsNavigationLink({ points, testId, label = 'Dire
                     target="_blank"
                     rel="noopener noreferrer"
                     data-testid={`${testId}-segment-${index + 1}`}
-                    aria-label={`Open Google Maps part ${index + 1} of ${segments.length}: ${start} to ${end}`}
+                    aria-describedby={descriptionId}
                   >
-                    <span>Part {index + 1} of {segments.length}</span>
+                    <span>Part {index + 1} of {segments.length}</span>{' '}
                     <span>{start} → {end}</span>
                   </a>
                 </li>

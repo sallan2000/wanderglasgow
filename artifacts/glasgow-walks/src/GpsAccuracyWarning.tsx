@@ -19,8 +19,10 @@ export function GpsAccuracyWarning({ accuracy, onRetry, onChooseFixedStart, fixe
   return (
     <div role="status" data-testid="gps-accuracy-warning">
       <p>{unknown ? 'Your device did not provide a usable accuracy estimate. Your location has not been verified; check the start before setting off.' : `Your device estimates your location may be off by about ${Math.ceil(accuracy!)} metres. Your actual location may differ; check the start before setting off.`}</p>
-      <button type="button" onClick={onRetry}>Retry location</button>{' '}
-      <button type="button" onClick={onChooseFixedStart}>{fixedStartLabel}</button>
+      <div className="gps-actions">
+        <button className="chip" type="button" onClick={onRetry}>Retry location</button>
+        <button className="chip" type="button" onClick={onChooseFixedStart}>{fixedStartLabel}</button>
+      </div>
     </div>
   );
 }

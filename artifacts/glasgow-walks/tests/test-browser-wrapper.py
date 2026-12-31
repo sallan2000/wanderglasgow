@@ -9,9 +9,11 @@ import unittest
 
 WRAPPER = Path(__file__).resolve().parents[1] / 'run-browser-suite.sh'
 STEPS = [
-    'test:planner', 'test:walks', 'test:itinerary:browser',
+    'test:attraction-images:browser', 'test:attraction-image-editor:browser',
+    'test:visitor-photo:browser', 'test:itinerary:browser',
     'test:access:browser', 'test:category:browser',
-    'test:starting-areas:browser', 'test:email:browser', 'test:walks:browser',
+    'test:starting-areas:browser', 'test:gps:browser',
+    'test:email:browser', 'test:walks:browser',
 ]
 
 

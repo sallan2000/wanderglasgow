@@ -20,12 +20,14 @@ step() {
   echo "" | tee -a "$LOG"
 }
 
-step test:planner
-step test:walks
+step test:attraction-images:browser
+step test:attraction-image-editor:browser
+step test:visitor-photo:browser
 step test:itinerary:browser
 step test:access:browser
 step test:category:browser
 step test:starting-areas:browser
+step test:gps:browser
 step test:email:browser
 step test:walks:browser
 

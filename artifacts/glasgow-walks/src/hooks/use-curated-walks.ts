@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import equal from 'fast-deep-equal';
 import { loadPublicWalks } from '../walk-store';
 import type { Tour } from '../tours';
 
@@ -18,7 +19,10 @@ export function useCuratedWalks() {
     try {
       const result = await loadPublicWalks(request.signal);
       if (request.signal.aborted || seq !== sequence.current) return;
-      setWalks(result.walks); setNotice(result.notice ?? ''); setError('');
+      // Unchanged polls must not install a new array: App's memoised tour list,
+      // nearby ranking and selected-tour comparison all depend on this identity.
+      setWalks(current => equal(current, result.walks) ? current : result.walks);
+      setNotice(result.notice ?? ''); setError('');
     } catch (e) {
       if (request.signal.aborted || seq !== sequence.current) return;
       setError(e instanceof Error ? e.message : 'Curated walks could not be loaded. Please try again.');

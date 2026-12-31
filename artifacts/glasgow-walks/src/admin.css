@@ -113,3 +113,22 @@ textarea.adm-in{padding:12px 14px;min-height:130px;resize:vertical;line-height:1
 .adm-start-row strong{display:flex;align-items:center;gap:6px;overflow-wrap:anywhere}
 .adm-start-row span{display:block;font:12px var(--app-font-mono);color:var(--ink-soft);margin-top:4px}
 .adm-start-form{border-top:1px solid var(--line);padding-top:20px}
+
+/* ---------- dark mode ----------
+   index.css defines .dark tokens on <html>; this file is imported by AdminPortal
+   and is in scope for the same theme. Override only the warm-light surfaces that
+   were hardcoded above so admin text keeps WCAG AA contrast. */
+.dark .adm-in,
+.dark .adm-switch,
+.dark .adm-category-panel { background: var(--paper-deep); }
+.dark .adm-row:hover { background: var(--paper-deep); }
+.dark .adm-row.fresh { background: #2f3a2a; }
+.dark .adm-skel { background: linear-gradient(90deg, var(--paper-deep), var(--paper), var(--paper-deep)); }
+.dark .adm-map { background: var(--paper-deep); }
+.dark .adm-track { background: #5a5449; }
+.dark .adm-badge.draft { background: #4a4126; border-color: #8a7740; color: #f0e6c8; }
+.dark .adm-msg { background: #4a4126; color: #f0e6c8; }
+.dark .adm-msg.err { background: #4a2822; color: #f3c9bd; }
+.dark .adm-msg.ok { background: #2f3a2a; color: var(--ink); }
+.dark .adm-err { color: var(--orange-strong); }
+

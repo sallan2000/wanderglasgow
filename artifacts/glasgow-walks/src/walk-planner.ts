@@ -41,15 +41,19 @@ export class WalkPlanningError extends Error {
 
 let requestQueue: Promise<void> = Promise.resolve();
 let lastRequest = 0;
-async function routingJson(url: string, signal?: AbortSignal) {
-  // Public routing service: space requests at least one second apart.
-  const slot = requestQueue.then(async () => {
-    const wait = Math.max(0, lastRequest + 1100 - Date.now());
-    if (wait) await new Promise(resolve => setTimeout(resolve, wait));
-    lastRequest = Date.now();
-  });
-  requestQueue = slot.catch(() => {});
-  await slot;
+async function routingJson(url: string, signal?: AbortSignal, options: { spaceRequests?: boolean } = {}) {
+  // Public routing service: space distinct plans at least one second apart.
+  // The table and route calls of a single plan are one user action, so they must
+  // not be serialised against each other (that added >=1.1 s to every plan).
+  if (options.spaceRequests !== false) {
+    const slot = requestQueue.then(async () => {
+      const wait = Math.max(0, lastRequest + 1100 - Date.now());
+      if (wait) await new Promise(resolve => setTimeout(resolve, wait));
+      lastRequest = Date.now();
+    });
+    requestQueue = slot.catch(() => {});
+    await slot;
+  }
   if (signal?.aborted) throw new DOMException('Planning cancelled.', 'AbortError');
   const controller = new AbortController();
   const abort = () => controller.abort();
@@ -113,7 +117,7 @@ export async function planAttractionWalk(
     `More than ${MAX_WALK_CANDIDATES} matching sights are nearby. Choose a smaller radius or more specific categories so every candidate can be compared; no approximate walk has been substituted.`, 'location');
   const coordinates = [origin, ...candidates].map(point => `${point.lon},${point.lat}`).join(';');
   const table = await routingJson(
-    `https://routing.openstreetmap.de/routed-foot/table/v1/foot/${coordinates}?annotations=distance,duration`, signal);
+    `https://routing.openstreetmap.de/routed-foot/table/v1/foot/${coordinates}?annotations=distance`, signal);
   if (!Array.isArray(table.distances) || table.distances.length !== candidates.length + 1 ||
       table.distances.some((row: unknown) => !Array.isArray(row) || row.length !== candidates.length + 1 ||
         row.some(v => v !== null && (typeof v !== 'number' || !Number.isFinite(v) || v < 0)))) {
@@ -150,7 +154,8 @@ export async function planAttractionWalk(
   const stops = chosen.order.map(index => reachable[index - 1].item);
   const routeCoordinates = [origin, ...stops].map(point => `${point.lon},${point.lat}`).join(';');
   const result = await routingJson(
-    `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${routeCoordinates}?overview=full&geometries=geojson&continue_straight=false`, signal);
+    `https://routing.openstreetmap.de/routed-foot/route/v1/foot/${routeCoordinates}?overview=full&geometries=geojson&continue_straight=false`,
+    signal, { spaceRequests: false });
   const route = readWalkingRoute(result);
   if (!route) {
     throw new WalkPlanningError('The walking service returned an incomplete route. Please try again.', 'service');

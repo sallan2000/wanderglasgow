@@ -12,4 +12,4 @@ const tour: Tour = {
     place: 'Glasgow', story: 'Fixture story', lat: 55.86 + i * 0.001, lon: -4.25 - i * 0.001,
   })),
 };
-createRoot(document.getElementById('root')!).render(<TourDetail tour={tour} onClose={() => {}} notify={() => {}} />);
+createRoot(document.getElementById('root')!).render(<TourDetail tour={tour} onClose={() => {}} />);

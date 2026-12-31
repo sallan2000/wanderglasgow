@@ -47,6 +47,12 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
   const [walkPlanningError, setWalkPlanningError] = useState<WalkPlanningError | null>(null);
   const [catalogueNotice, setCatalogueNotice] = useState('');
   const [plan, setPlan] = useState<PlannedWalk | null>(null);
+  // Captured when a run succeeds: the result must describe its own settings,
+  // even after the visitor changes chips for the next run.
+  const [planStartName, setPlanStartName] = useState('');
+  // A completed result stays on screen until a new run succeeds, so changing a
+  // chip must not silently discard the walk the visitor was reading.
+  const [settingsChanged, setSettingsChanged] = useState(false);
   const [gpsReading, setGpsReading] = useState<{ accuracy: number | null } | null>(null);
   const refreshedImages = useCatalogueImages(plan);
   const [mapStatus, setMapStatus] = useState<'loading' | 'ready' | 'error'>('loading');
@@ -57,14 +63,18 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
   const abort = useRef<AbortController | null>(null);
   const mapEl = useRef<HTMLDivElement>(null);
 
-  const cancel = () => {
+  const abortRun = () => {
     run.current++;
     abort.current?.abort();
     abort.current = null;
+  };
+  const cancel = () => {
+    abortRun();
     setGpsReading(null);
     setStatus('idle'); setError(''); setWalkPlanningError(null); setCatalogueNotice(''); setPlan(null); setMapStatus('loading');
+    setPlanStartName(''); setSettingsChanged(false);
   };
-  useEffect(() => () => { run.current++; abort.current?.abort(); }, []);
+  useEffect(() => () => abortRun(), []);
   useEffect(() => {
     if (!entry) return;
     cancel();
@@ -72,7 +82,16 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
     setThemes(entry.theme ? [entry.theme] : []);
   }, [entry]);
 
-  const change = (fn: () => void) => { cancel(); fn(); };
+  // Settings chips only change the inputs for the next run. Abort any in-flight
+  // run, drop stale feedback, and keep the completed result plus an honest warning.
+  const change = (fn: () => void) => {
+    abortRun();
+    setGpsReading(null);
+    setStatus(plan ? 'ready' : 'idle');
+    setError(''); setWalkPlanningError(null); setCatalogueNotice('');
+    if (plan) setSettingsChanged(true);
+    fn();
+  };
   const options: PlannerOptions = {
     theme: mode === 'theme' ? themes : 'All',
     radiusKm: radius,
@@ -87,10 +106,14 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
 
   const go = async (chosenStart: Start, chosenMode: Mode | null, chosenOptions: PlannerOptions) => {
     if (!canPlan(chosenStart, chosenMode)) return;
-    cancel();
+    abortRun();
     const id = run.current;
     const controller = new AbortController();
     abort.current = controller;
+    // Keep the last completed result visible while this run is in flight; only a
+    // successful result replaces it and clears the settings-changed notice.
+    setGpsReading(null);
+    setError(''); setWalkPlanningError(null); setCatalogueNotice('');
     try {
       let origin: Position;
       if (chosenStart === 'gps') {
@@ -115,6 +138,8 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
       const result = await planAttractionWalk(origin, chosenOptions, controller.signal, catalogue.attractions);
       if (id !== run.current) return;
       setPlan(result);
+      setPlanStartName(chosenStart === 'gps' ? 'My location' : startingAreas.areas.find(area => area.id === chosenStart)?.name ?? 'Saved starting point');
+      setSettingsChanged(false);
       setStatus('ready');
     } catch (e) {
       const code = e && typeof e === 'object' && 'code' in e ? e.code : undefined;
@@ -259,6 +284,10 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
               {start === 'gps' ? <LocateFixed size={16} /> : <Navigation size={16} />}
               {status === 'locating' ? 'Finding your position…' : status === 'planning' ? 'Planning your walk…' : start === 'gps' ? 'Use my location and plan now' : 'Plan my walk now'}
             </button>
+            {/* Stable live region: the notice persists until a new run succeeds. */}
+            <div role="status" aria-live="polite" aria-atomic="true" data-testid="status-planner-settings-changed">
+              {settingsChanged && plan && <p className="planner-msg">Your settings have changed. The walk shown below uses your previous settings, so plan again to use the new ones.</p>}
+            </div>
             <div aria-live="polite" aria-atomic="true" data-testid="status-planner-early">
               {busy && <p className="planner-note">{status === 'locating' ? 'Waiting for your location permission…' : 'Planning your walk; this can take a few seconds.'}</p>}
               {status === 'error' && <p className="planner-msg">{error} <a className="planner-shortcut" href="#planner-error">View details and recovery options</a></p>}
@@ -317,8 +346,9 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
 
       <div aria-live="polite">
         {gpsReading && <GpsAccuracyWarning accuracy={gpsReading.accuracy} onRetry={retry} onChooseFixedStart={() => {
-          cancel();
-          if (!startingAreas.loading && !startingAreas.error && startingAreas.areas.length) setStart(startingAreas.areas[0].id);
+          change(() => {
+            if (!startingAreas.loading && !startingAreas.error && startingAreas.areas.length) setStart(startingAreas.areas[0].id);
+          });
           document.getElementById('planner-start-label')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
         }} />}
         {catalogueNotice && <p className="planner-msg" role="status" data-testid="status-catalogue-notice">{catalogueNotice}</p>}
@@ -337,7 +367,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
         )}
       </div>
 
-      {plan && Array.isArray(plan.stops) && plan.stops.length > 0 && status === 'ready' && (
+      {plan && Array.isArray(plan.stops) && plan.stops.length > 0 && (
         <div className="plan-result" id="planned-walk-result" tabIndex={-1} data-testid="result-plan">
           <div>
             <div className="plan-summary" data-testid="text-plan-summary">
@@ -350,7 +380,7 @@ export default function WalkPlanner({ entry, categories, categoriesLoading, cate
             <div className="plan-start-finish" data-testid="text-plan-start-finish">
               <div className="plan-start-finish-row">
                 <dt className="start-finish-kicker">Start</dt>
-                <dd className="start-finish-detail">{selectedStartName}</dd>
+                <dd className="start-finish-detail">{planStartName || selectedStartName}</dd>
               </div>
               <div className="plan-start-finish-row">
                 <dt className="start-finish-kicker">Finish</dt>

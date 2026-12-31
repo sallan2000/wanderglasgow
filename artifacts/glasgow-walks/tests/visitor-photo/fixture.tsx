@@ -15,4 +15,4 @@ const root = createRoot(document.getElementById('root')!);
 // Await the catalogue promise and React's resulting commit before absence assertions.
 const refresh = async () => { await act(async () => { window.dispatchEvent(new Event('focus')); }); };
 Object.assign(window, { photoFixture: { state, key, fixtureAttractions, loadRealPublicCatalogue, refresh, unmount: () => root.unmount() } });
-root.render(location.search.includes('planner') ? <WalkPlanner categories={['History']} categoriesLoading={false} categoriesError="" onRetryCategories={() => {}} /> : <TourDetail tour={tour} onClose={() => {}} notify={() => {}} />);
+root.render(location.search.includes('planner') ? <WalkPlanner categories={['History']} categoriesLoading={false} categoriesError="" onRetryCategories={() => {}} /> : <TourDetail tour={tour} onClose={() => {}} />);
