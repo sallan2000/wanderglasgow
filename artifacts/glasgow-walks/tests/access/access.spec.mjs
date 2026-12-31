@@ -71,10 +71,13 @@ test('planner renders legacy Unknown, filters no/unknown and safely renders owne
   await expect(page.getByTestId('access-plan-known')).toContainText('<img src=x onerror=alert(1)> Owner note');
   await expect(page.getByTestId('access-plan-known').locator('img')).toHaveCount(0);
   await page.getByTestId('checkbox-step-free').check();
-  await expect(page.getByTestId('result-plan')).toHaveCount(0);
+  // A settings change no longer discards a completed walk; it asks for a replan.
+  await expect(page.getByTestId('result-plan')).toHaveCount(1);
+  await expect(page.getByTestId('status-planner-settings-changed')).toContainText('Your settings have changed');
   network.walkingMatrix = [[0, 600], [600, 0]];
   await page.getByTestId('button-plan-route').click();
   await expect(page.getByTestId('access-plan-known')).toBeVisible();
+  await expect(page.getByTestId('status-planner-settings-changed')).not.toContainText('Your settings have changed');
   await expect(page.getByTestId('access-plan-legacy')).toHaveCount(0);
   await expect(page.getByTestId('text-access-filter-note')).toContainText('does not assess the paths');
   const table = network.routingRequests.filter(r => r.points.length === 2);
